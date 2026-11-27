@@ -12,7 +12,7 @@ Soranime is a GPL-3.0 fork of [Seanime](https://github.com/5rahim/seanime) with 
 - **Discover → Donghua** lists Chinese animation from AniList with title search, sorting, and pagination.
 - **Discover → Studios** searches AniList studios and production companies by name and browses their credited titles. The main-studio filter narrows the list to primary credits.
 
-The server uses a separate `Soranime` data directory by default. To run alongside Seanime, start `soranime.exe --port 43212` on Windows or `./soranime --port 43212` on Linux/macOS, then open `http://127.0.0.1:43212/discover`. Soranime builds are installed manually.
+The server uses a separate `Soranime` data directory by default. To run alongside Seanime, start `soranime.exe --port 43212` on Windows or `./soranime --port 43212` on Linux/macOS. Open `http://127.0.0.1:43212/discover` and complete the setup wizard on your first visit. Soranime builds are installed manually.
 
 ### Build from source on Windows
 

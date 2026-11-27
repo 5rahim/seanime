@@ -128,7 +128,7 @@ function StepIndicator({ currentStep, totalSteps, onStepClick }: { currentStep: 
                 <div className="relative mx-auto size-16">
                     <motion.img
                         src="/seanime-logo.png"
-                        alt="Seanime Logo"
+                        alt="Soranime logo"
                         className="w-full h-full object-contain"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -253,7 +253,7 @@ function LibraryStep({ form }: { form: any }) {
             <motion.div variants={itemVariants} className="text-center space-y-4">
                 <h2 className="text-3xl font-bold">Anime Library</h2>
                 <p className="text-[--muted] text-sm max-w-lg mx-auto">
-                    Choose the folder where your anime files are stored. This is where Seanime will scan for your collection.
+                    Choose the folder Soranime will scan for your anime collection.
                 </p>
             </motion.div>
 
@@ -841,7 +841,7 @@ export function GettingStartedPage({ status }: { status: Status }) {
                                         loading={isPending}
                                         rightIcon={<BiRocket className="size-6" />}
                                     >
-                                        <span>Launch Seanime</span>
+                                        <span>Launch Soranime</span>
                                     </Button>
                                 ) : (
                                     <Button
