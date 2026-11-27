@@ -14,7 +14,6 @@ import {
     Tray,
     webContents,
 } from "electron"
-import { autoUpdater } from "electron-updater"
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
@@ -22,10 +21,11 @@ import { setupChromiumFlags } from "./chromium-flags"
 import { DENSHI_SETTINGS_DEFAULTS, DenshiSettings, loadDenshiSettings, saveDenshiSettings } from "./denshi-settings"
 import {
     allowedWebviewOrigins,
+    configureDesktopServerPort,
     getLocalServerPort,
     isAllowedLocalEmbedURL,
     isDesktopServerReachable,
-    normalizeUpdateFeedURL,
+    getDesktopServerPort,
     startLocalServer,
 } from "./desktop-runtime"
 import { log, setupLogging } from "./logging"
@@ -55,7 +55,6 @@ const logger = {
     app: createScopedLogger("App"),
     startup: createScopedLogger("Startup"),
     protocol: createScopedLogger("Protocol"),
-    updater: createScopedLogger("Updater"),
     server: createScopedLogger("Server"),
     window: createScopedLogger("Window"),
     ipc: createScopedLogger("IPC"),
@@ -214,11 +213,17 @@ function showMainWindow() {
     }
 }
 
+const desktopDataDir = process.env.SORANIME_DESKTOP_DATA_DIR
+if (desktopDataDir && path.isAbsolute(desktopDataDir)) {
+    fs.mkdirSync(desktopDataDir, { recursive: true })
+    app.setPath("userData", desktopDataDir)
+}
+if (process.platform === "win32") app.setAppUserModelId("org.soranime.desktop")
+
 setupLogging()
 setupChromiumFlags()
 const _development = process.env.NODE_ENV === "development"
 const _isRsbuildFrontend = true
-const DEFAULT_UPDATE_FEED_URL = "https://github.com/5rahim/seanime/releases/latest/download"
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Custom protocol for web content
@@ -414,57 +419,10 @@ let serverProcess: import("node:child_process").ChildProcess | null = null
 let isShutdown = false
 let serverStarted = false
 let mainWindowStartupReady = false
-let updateDownloaded = false
 let serverRestartPromise: Promise<void> | null = null
 
 app.on("child-process-gone", (event: Electron.Event, details: any) => {
     logger.app.warn("Child process gone", details)
-})
-
-// Setup autoUpdater events with improved error handling
-autoUpdater.on("checking-for-update", () => {
-    logger.updater.info("Checking for update")
-})
-
-autoUpdater.on("update-available", (info: any) => {
-    logger.updater.info("Update available", info)
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("update-available", {
-            version: info.version, releaseDate: info.releaseDate, files: info.files,
-        })
-    }
-})
-
-autoUpdater.on("update-not-available", (info: any) => {
-    logger.updater.info("Update not available", info)
-})
-
-autoUpdater.on("download-progress", (progressObj: any) => {
-    logger.updater.info("Download progress", `${Number(progressObj.percent).toFixed(1)}%`)
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("download-progress", {
-            percent: progressObj.percent, bytesPerSecond: progressObj.bytesPerSecond, transferred: progressObj.transferred, total: progressObj.total,
-        })
-    }
-})
-
-autoUpdater.on("update-downloaded", (info: any) => {
-    logger.updater.info("Update downloaded", info)
-    updateDownloaded = true
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("update-downloaded", {
-            version: info.version, releaseDate: info.releaseDate, files: info.files,
-        })
-    }
-})
-
-autoUpdater.on("error", (err: Error) => {
-    logger.updater.error("Auto-updater error", formatError(err))
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("update-error", {
-            code: (err as any).code || "unknown", message: err.message, stack: err.stack,
-        })
-    }
 })
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -522,13 +480,13 @@ function createTray() {
         },
     },
     ] : []), {
-        id: "quit", label: "Quit Seanime", click: () => {
+        id: "quit", label: "Quit Soranime Desktop", click: () => {
             cleanupAndExit()
         },
     },
     ])
 
-    tray.setToolTip("Seanime")
+    tray.setToolTip("Soranime Desktop")
 
     if (process.platform !== "darwin") {
         tray.setContextMenu(contextMenu)
@@ -680,29 +638,17 @@ async function launchSeanimeServer(isRestart: boolean): Promise<void> {
             }
         }
 
-        // Arguments
-        const args: string[] = []
-
-        // Development mode
-        if (_development) {
-            args.push("-port", "43000")
-            if (process.env.TEST_DATADIR) {
-                logger.server.info("Using TEST_DATADIR", process.env.TEST_DATADIR)
-                args.push("-datadir", process.env.TEST_DATADIR)
-            } else {
-                const devDataDir = path.join(app.getPath("appData"), "Seanime-dev")
-                args.push("-datadir", devDataDir)
-            }
-        }
-
-        args.push("-desktop-sidecar", "true")
+        const dataDir = _development && process.env.TEST_DATADIR
+            ? path.resolve(process.env.TEST_DATADIR)
+            : path.join(app.getPath("userData"), "server")
+        const args = ["-host", "127.0.0.1", "-port", String(getDesktopServerPort()), "-datadir", dataDir, "-desktop-sidecar"]
 
         logger.server.info("Spawning process", { args, binaryPath, isRestart })
 
         // Spawn the process
         let proc: import("node:child_process").ChildProcess
         try {
-            proc = spawn(binaryPath, args)
+            proc = spawn(binaryPath, args, { windowsHide: true })
             serverProcess = proc
         }
         catch (spawnError) {
@@ -760,7 +706,7 @@ async function launchSeanimeServer(isRestart: boolean): Promise<void> {
                 // show crash screen
                 if (crashScreen && !crashScreen.isDestroyed()) {
                     crashScreen.show()
-                    crashScreen.webContents.send("crash", `Seanime server process terminated with status: ${code}. Closing in 10 seconds.`)
+                    crashScreen.webContents.send("crash", `Soranime server process terminated with status: ${code}. Closing in 10 seconds.`)
 
                     setTimeout(() => {
                         app.exit(1)
@@ -880,6 +826,7 @@ function createMainWindow() {
             contextIsolation: true,
             sandbox: false,
             preload: path.join(app.getAppPath(), "src/preload.mjs"),
+            additionalArguments: [`--soranime-server-port=${getDesktopServerPort()}`],
             webSecurity: true,
             allowRunningInsecureContent: true,
             enableBlinkFeatures: "FontAccess, AudioVideoTracks",
@@ -1146,37 +1093,6 @@ function cleanupAndExit() {
 // Initialization
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// returns true if github is ok OR url is unreachable
-// returns false if github is down and fallback should be used
-async function fetchGithubStatus() {
-    try {
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), 5000)
-
-        const response = await net.fetch("https://seanime.app/api/github-status", {
-            signal: controller.signal,
-        })
-        clearTimeout(timeoutId)
-
-        if (!response.ok) {
-            return { ok: true, fallback: "" }
-        }
-
-        const data = await response.json()
-
-        // url is reachable, status is "down"
-        if (data.status === "down") {
-            logger.updater.warn("Using fallback update channel", { channel: data.fallback, reason: data.description })
-            return { ok: false, fallback: data.fallback || "seanime" }
-        }
-
-        return { ok: true, fallback: "" }
-    }
-    catch (err) {
-        return { ok: true, fallback: "" }
-    }
-}
-
 // Initialize the app
 app.whenReady().then(async () => {
     logStartupEvent("App ready")
@@ -1187,12 +1103,13 @@ app.whenReady().then(async () => {
     prepareMpvCore(mpvCoreSettings)
 
     try {
+        await configureDesktopServerPort(_development)
         await initializeMpvCore()
     }
     catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         logger.app.error("Failed to initialize MpvCore", formatError(error))
-        dialog.showErrorBox("Seanime Denshi could not start MpvCore", message)
+        dialog.showErrorBox("Soranime Desktop could not start", message)
         app.quit()
         return
     }
@@ -1200,40 +1117,6 @@ app.whenReady().then(async () => {
         denshiSettings.openInBackground = false
     }
     logger.settings.info("Loaded", denshiSettings)
-
-    let currentUpdateChannel = denshiSettings.updateChannel
-    const { ok, fallback } = await fetchGithubStatus()
-    // if github is down, use fallback channel
-    if (!ok) {
-        currentUpdateChannel = fallback
-    }
-
-    const updateConfig = {
-        provider: "generic" as const,
-        url: DEFAULT_UPDATE_FEED_URL,
-        channel: "latest",
-        allowPrerelease: false,
-        verifyUpdateCodeSignature: false,
-    }
-
-    if (currentUpdateChannel === "seanime_nightly") {
-        updateConfig.url = "https://seanime.app/api/updates/nightly/"
-        updateConfig.allowPrerelease = true
-    } else if (currentUpdateChannel === "seanime") {
-        updateConfig.url = "https://seanime.app/api/updates/stable/"
-        updateConfig.allowPrerelease = false
-    }
-
-    updateConfig.url = normalizeUpdateFeedURL(updateConfig.url, DEFAULT_UPDATE_FEED_URL)
-
-    if (process.env.UPDATES_URL) {
-        updateConfig.url = normalizeUpdateFeedURL(process.env.UPDATES_URL, updateConfig.url)
-    }
-
-    autoUpdater.setFeedURL(updateConfig as any)
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
-    autoUpdater.disableWebInstaller = true
 
     if (!_development && (process.platform === "darwin" || process.platform === "win32")) {
         app.setLoginItemSettings({
@@ -1253,39 +1136,9 @@ app.whenReady().then(async () => {
         logStartupEvent("RENDERER READY", "main window committed first frame")
     })
 
-    // Setup IPC handlers for update functions
-    ipcMain.handle("check-for-updates", async () => {
-        try {
-            logger.updater.info("Manual update check requested")
-            const result = await autoUpdater.checkForUpdates()
-            return {
-                updateAvailable: !!result?.updateInfo,
-                updateInfo: result?.updateInfo,
-                updateDownloaded: updateDownloaded,
-            }
-        }
-        catch (error) {
-            logger.updater.error("Manual update check failed", formatError(error))
-            throw error
-        }
-    })
-
-    ipcMain.handle("install-update", async () => {
-        try {
-            if (!updateDownloaded) {
-                logger.updater.info("Install requested before download completed; starting download")
-                // Trigger download if not already downloaded
-                await autoUpdater.checkForUpdatesAndNotify()
-                throw new Error("Update download initiated. Please wait for download to complete.")
-            }
-            logger.updater.info("Installing update")
-            autoUpdater.quitAndInstall(false, true)
-            return true
-        }
-        catch (error) {
-            logger.updater.error("Update installation failed", formatError(error))
-            throw error
-        }
+    ipcMain.handle("check-for-updates", () => ({ updateAvailable: false, updateDownloaded: false }))
+    ipcMain.handle("install-update", () => {
+        throw new Error("Soranime Desktop has no automatic update feed.")
     })
 
     ipcMain.handle("kill-server", async () => {
@@ -1316,8 +1169,6 @@ app.whenReady().then(async () => {
         logStartupEvent("Attempting to launch server")
         await launchSeanimeServer(false)
         logStartupEvent("Server launched successfully")
-        // Check for updates only after server launch and main window setup is successful
-        autoUpdater.checkForUpdatesAndNotify()
     }
     catch (error) {
         logger.startup.error("Server launch failed", formatError(error))

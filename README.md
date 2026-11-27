@@ -14,6 +14,12 @@ Soranime is a GPL-3.0 fork of [Seanime](https://github.com/5rahim/seanime) with 
 
 The server uses a separate `Soranime` data directory by default. To run alongside Seanime, start `soranime.exe --port 43212` on Windows or `./soranime --port 43212` on Linux/macOS. Open `http://127.0.0.1:43212/discover` and complete the setup wizard on your first visit. Soranime builds are installed manually.
 
+### Soranime Desktop
+
+Soranime Desktop uses the Seanime Denshi Electron shell and built-in MPV player. On Windows, keep the contents of the desktop distribution together and double-click `Soranime Desktop.exe`. The desktop app starts its bundled Soranime server on an available localhost port and uses a separate desktop profile. Complete the setup wizard on the first launch.
+
+The [desktop build guide](seanime-denshi/README.md) covers the Electron package and bundled server.
+
 ### Build from source on Windows
 
 From the repository root, use Go 1.27.1 and Node.js 22.12 or newer within the Node 22 line.

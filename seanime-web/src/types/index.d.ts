@@ -26,6 +26,7 @@ declare global {
 
     interface Window {
         electron?: {
+            serverPort?: number;
             window: {
                 minimize: () => void;
                 maximize: () => void;

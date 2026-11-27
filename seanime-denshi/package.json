@@ -1,7 +1,8 @@
 {
-  "name": "seanime-denshi",
+  "name": "soranime-desktop",
+  "productName": "Soranime Desktop",
   "version": "3.10.5",
-  "description": "Electron-based Desktop client for Seanime",
+  "description": "Soranime desktop app based on Seanime Denshi",
   "main": "dist/main/index.js",
   "author": "5rahim <talkwithrahim@gmail.com>",
   "scripts": {
@@ -37,8 +38,8 @@
       "mirror": "https://seanime.app/assets/electron/",
       "customDir": "v42.4.0"
     },
-    "appId": "app.seanime.denshi",
-    "productName": "Seanime Denshi",
+    "appId": "org.soranime.desktop",
+    "productName": "Soranime Desktop",
     "asar": true,
     "extraResources": [
       {
@@ -50,14 +51,6 @@
         "to": "native-builds"
       }
     ],
-    "generateUpdatesFilesForAllChannels": true,
-    "publish": {
-      "provider": "generic",
-      "url": "https://github.com/5rahim/seanime/releases/latest/download",
-      "channel": "latest",
-      "publishAutoUpdate": true,
-      "useMultipleRangeRequest": false
-    },
     "mac": {
       "category": "public.app-category.entertainment",
       "target": [
@@ -74,7 +67,7 @@
       "gatekeeperAssess": false,
       "entitlements": "assets/entitlements.mac.plist",
       "entitlementsInherit": "assets/entitlements.mac.plist",
-      "artifactName": "seanime-denshi-${version}_MacOS_${arch}.${ext}",
+      "artifactName": "soranime-desktop-${version}_MacOS_${arch}.${ext}",
       "identity": "-"
     },
     "win": {
@@ -86,7 +79,7 @@
           ]
         }
       ],
-      "artifactName": "seanime-denshi-${version}_Windows_${arch}.${ext}",
+      "artifactName": "soranime-desktop-${version}_Windows_${arch}.${ext}",
       "verifyUpdateCodeSignature": false
     },
     "linux": {
@@ -99,9 +92,9 @@
         }
       ],
       "category": "Entertainment",
-      "artifactName": "seanime-denshi-${version}_Linux_${arch}.${ext}",
+      "artifactName": "soranime-desktop-${version}_Linux_${arch}.${ext}",
       "desktop": {
-        "StartupWMClass": "seanime-denshi"
+        "StartupWMClass": "soranime-desktop"
       }
     },
     "nsis": {
@@ -110,8 +103,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": true,
-      "shortcutName": "Seanime Denshi",
-      "artifactName": "seanime-denshi-${version}_Windows_${arch}.${ext}",
+      "shortcutName": "Soranime Desktop",
+      "artifactName": "soranime-desktop-${version}_Windows_${arch}.${ext}",
       "perMachine": true
     },
     "directories": {

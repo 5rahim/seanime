@@ -1,9 +1,13 @@
 const { contextBridge, ipcRenderer } = require("electron")
+const portPrefix = "--soranime-server-port="
+const serverPortArgument = process.argv.find(arg => arg.startsWith(portPrefix))
+const serverPort = serverPortArgument ? Number(serverPortArgument.slice(portPrefix.length)) : undefined
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld(
     'electron', {
+        serverPort,
         // Window Controls
         window: {
             minimize: () => ipcRenderer.send("window:minimize"),

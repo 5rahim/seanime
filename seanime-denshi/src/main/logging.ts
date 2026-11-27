@@ -1,5 +1,4 @@
 import log from "electron-log/main"
-import { autoUpdater } from "electron-updater"
 
 const ANSI_REGEX =
     /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g
@@ -37,7 +36,6 @@ export function setupLogging(): void {
         return stripAnsiFromData(data)
     })
 
-    autoUpdater.logger = log
 
     // electron-log's supported console redirection mechanism
     Object.assign(console, log.functions)

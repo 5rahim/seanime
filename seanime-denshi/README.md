@@ -2,10 +2,10 @@
 <img src="../docs/images/seanime-logo.png" alt="preview" width="70px"/>
 </p>
 
-<h2 align="center"><b>Seanime Denshi</b></h2>
+<h2 align="center"><b>Soranime Desktop</b></h2>
 
 <p align="center">
-Electron-based desktop client for Seanime. Embeds server and web interface. Successor to Seanime Desktop.
+Soranime desktop client based on Seanime Denshi. It bundles the Soranime server, web interface, and MPV player.
 </p>
 
 <p align="center">

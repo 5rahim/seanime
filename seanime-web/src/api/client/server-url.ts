@@ -1,5 +1,5 @@
 import { __DEV_SERVER_PORT } from "@/lib/server/config"
-import { __isDesktop__ } from "@/types/constants"
+import { __isDesktop__, __isElectronDesktop__ } from "@/types/constants"
 
 function devOrProd(dev: string, prod: string): string {
     return import.meta.env.MODE === "development" ? dev : prod
@@ -7,7 +7,8 @@ function devOrProd(dev: string, prod: string): string {
 
 export function getServerBaseUrl(removeProtocol: boolean = false): string {
     if (__isDesktop__) {
-        let ret = devOrProd(`http://127.0.0.1:${__DEV_SERVER_PORT}`, "http://127.0.0.1:43211")
+        const port = __isElectronDesktop__ && typeof window !== "undefined" ? window.electron?.serverPort ?? 43211 : 43211
+        let ret = devOrProd(`http://127.0.0.1:${__DEV_SERVER_PORT}`, `http://127.0.0.1:${port}`)
         if (removeProtocol) {
             ret = ret.replace("http://", "").replace("https://", "")
         }

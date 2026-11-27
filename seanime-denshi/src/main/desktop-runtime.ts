@@ -1,16 +1,28 @@
 import { net } from "electron"
 import http from "node:http"
-import type { AddressInfo } from "node:net"
-import { log } from "./logging"
+import { createServer, type AddressInfo } from "node:net"
 
 const LOCAL_EMBED_HOST = "127.0.0.1"
 const DESKTOP_SERVER_HOST = "127.0.0.1"
-const DESKTOP_SERVER_DEFAULT_PORT = 43211
 const DESKTOP_SERVER_DEV_PORT = 43000
 
 export const allowedWebviewOrigins = new Set<string>()
 
 let localServerPort: number | undefined
+let desktopServerPort = DESKTOP_SERVER_DEV_PORT
+
+export async function configureDesktopServerPort(development: boolean): Promise<void> {
+    if (development) return
+
+    desktopServerPort = await new Promise<number>((resolve, reject) => {
+        const listener = createServer()
+        listener.once("error", reject)
+        listener.listen(0, DESKTOP_SERVER_HOST, () => {
+            const { port } = listener.address() as AddressInfo
+            listener.close(error => error ? reject(error) : resolve(port))
+        })
+    })
+}
 
 export function getLocalServerPort(): number | undefined {
     return localServerPort
@@ -31,27 +43,8 @@ export function isAllowedLocalEmbedURL(rawURL: string): boolean {
     }
 }
 
-export function normalizeUpdateFeedURL(candidate: string, fallbackURL: string): string {
-    try {
-        const parsed = new URL(candidate)
-        if (parsed.protocol !== "https:" || !parsed.host) {
-            throw new Error("update feeds must use https")
-        }
-        return parsed.toString()
-    }
-    catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        log.warn(`[Denshi] Ignoring update feed URL ${candidate}: ${message}`)
-        return fallbackURL
-    }
-}
-
 export function getDesktopServerPort(): number {
-    if (process.env.NODE_ENV === "development") return DESKTOP_SERVER_DEV_PORT
-
-    const envPort = Number.parseInt(process.env.SEANIME_SERVER_PORT || "", 10)
-    if (Number.isInteger(envPort) && envPort > 0) return envPort
-    return DESKTOP_SERVER_DEFAULT_PORT
+    return desktopServerPort
 }
 
 export function getDesktopServerBaseUrl(): string {
@@ -65,7 +58,9 @@ export async function isDesktopServerReachable(): Promise<boolean> {
         const response = await net.fetch(`${getDesktopServerBaseUrl()}/api/v1/status`, {
             signal: controller.signal,
         })
-        return response.ok
+        if (!response.ok) return false
+        const status = await response.json()
+        return status.data?.isDesktopSidecar === true && status.data?.serverReady === true
     }
     catch {
         return false
