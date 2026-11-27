@@ -2,6 +2,8 @@ import { useServerMutation, useServerQuery } from "@/api/client/requests"
 import {
     AnilistListAnime_Variables,
     AnilistListRecentAiringAnime_Variables,
+    AnilistStudioCatalog_Variables,
+    AnilistStudioSearch_Variables,
     DeleteAnilistListEntry_Variables,
     EditAnilistListEntry_Variables,
 } from "@/api/generated/endpoint.types"
@@ -14,6 +16,8 @@ import {
     AL_ListRecentAnime,
     AL_Stats,
     AL_StudioDetails,
+    AL_StudioCatalog,
+    AL_StudioSearch,
     Nullish,
 } from "@/api/generated/types"
 import { getEntryPreloadStaleTime } from "@/lib/entry-preloader"
@@ -158,6 +162,29 @@ export function useGetAnilistStudioDetails(id: number) {
         method: API_ENDPOINTS.ANILIST.GetAnilistStudioDetails.methods[0],
         queryKey: [API_ENDPOINTS.ANILIST.GetAnilistStudioDetails.key, String(id)],
         enabled: true,
+    })
+}
+
+export function useAnilistStudioSearch(variables: AnilistStudioSearch_Variables, enabled: boolean) {
+    const endpoint = API_ENDPOINTS.ANILIST_STUDIO.AnilistStudioSearch
+    return useServerQuery<AL_StudioSearch, AnilistStudioSearch_Variables>({
+        endpoint: endpoint.endpoint,
+        method: endpoint.methods[0],
+        queryKey: [endpoint.key, variables],
+        data: variables,
+        staleTime: 5 * 60 * 1000,
+        enabled,
+    })
+}
+
+export function useAnilistStudioCatalog(variables: AnilistStudioCatalog_Variables) {
+    const endpoint = API_ENDPOINTS.ANILIST_STUDIO.AnilistStudioCatalog
+    return useServerQuery<AL_StudioCatalog, AnilistStudioCatalog_Variables>({
+        endpoint: endpoint.endpoint,
+        method: endpoint.methods[0],
+        queryKey: [endpoint.key, variables],
+        data: variables,
+        staleTime: 5 * 60 * 1000,
     })
 }
 

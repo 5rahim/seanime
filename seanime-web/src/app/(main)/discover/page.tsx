@@ -1,6 +1,8 @@
 import { PluginWebviewSlot } from "@/app/(main)/_features/plugin/webview/plugin-webviews"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
 import { DiscoverPageHeader } from "@/app/(main)/discover/_components/discover-page-header"
+import { DiscoverDonghua } from "@/app/(main)/discover/_containers/discover-donghua"
+import { DiscoverStudios } from "@/app/(main)/discover/_containers/discover-studios"
 import { DiscoverAiringSchedule } from "@/app/(main)/discover/_containers/discover-airing-schedule"
 import { DiscoverMissedSequelsSection } from "@/app/(main)/discover/_containers/discover-missed-sequels"
 import { DiscoverPastSeason, DiscoverThisSeason } from "@/app/(main)/discover/_containers/discover-popular"
@@ -8,12 +10,16 @@ import { DiscoverTrending } from "@/app/(main)/discover/_containers/discover-tre
 import { DiscoverTrendingCountry } from "@/app/(main)/discover/_containers/discover-trending-country"
 import { DiscoverTrendingMovies } from "@/app/(main)/discover/_containers/discover-trending-movies"
 import { DiscoverUpcoming } from "@/app/(main)/discover/_containers/discover-upcoming"
-import { __discord_pageTypeAtom } from "@/app/(main)/discover/_lib/discover.atoms"
+import { __discord_pageTypeAtom, discoverOriginAtom, DiscoverPageType } from "@/app/(main)/discover/_lib/discover.atoms"
+import { DISCOVER_ORIGINS, DiscoverOrigin, DiscoverOriginContext } from "@/app/(main)/discover/_lib/discover-origin"
 import { RecentReleases } from "@/app/(main)/schedule/_containers/recent-releases"
 import { PageWrapper } from "@/components/shared/page-wrapper"
 import { StaticTabs } from "@/components/ui/tabs"
-import { useRouter, useSearchParams } from "@/lib/navigation"
-import { useAtom } from "jotai/react"
+import { Select } from "@/components/ui/select"
+import { cn } from "@/components/ui/core/styling"
+import { useRouter } from "@/lib/navigation"
+import { Route } from "@/routes/_main/discover"
+import { useAtom, useSetAtom } from "jotai/react"
 import { AnimatePresence, motion } from "motion/react"
 import React from "react"
 
@@ -22,20 +28,20 @@ export default function Page() {
 
     const serverStatus = useServerStatus()
     const router = useRouter()
-    const [pageType, setPageType] = useAtom(__discord_pageTypeAtom)
-    const searchParams = useSearchParams()
-    const searchType = searchParams.get("type")
-
+    const setPageType = useSetAtom(__discord_pageTypeAtom)
+    const { type: searchType = "anime" } = Route.useSearch()
+    const [origin, setOrigin] = useAtom(discoverOriginAtom)
+    const isCatalog = searchType === "donghua" || searchType === "studios"
 
     React.useEffect(() => {
-        if (searchType) {
-            setPageType(searchType as any)
-        }
-    }, [searchParams])
+        setPageType(isCatalog ? "anime" : searchType)
+    }, [isCatalog, searchType, setPageType])
+
+    const openTab = (type: DiscoverPageType) => router.push(`/discover?type=${type}`)
 
     return (
-        <>
-            <DiscoverPageHeader />
+        <DiscoverOriginContext.Provider value={searchType === "anime" ? origin : undefined}>
+            {!isCatalog && <DiscoverPageHeader />}
             <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -45,21 +51,23 @@ export default function Page() {
             >
 
                 <div
-                    className="lg:absolute w-full lg:-top-10 left-0 flex gap-4 p-4 items-center justify-center flex-wrap"
+                    className={cn("w-full flex justify-center px-0 py-4 sm:px-4", !isCatalog && "lg:absolute lg:-top-10 left-0")}
                     data-discover-page-header-tabs-container
                 >
-                    <div className="max-w-fit border rounded-full overflow-hidden" data-discover-page-header-tabs-inner-container>
+                    <div className="max-w-full border rounded-full overflow-x-auto" data-discover-page-header-tabs-inner-container>
                         <StaticTabs
-                            className="h-full py-0"
-                            triggerClass="px-4 py-2 h-full rounded-full border-transparent"
+                            className="h-full py-0 whitespace-nowrap"
+                            triggerClass="px-2.5 sm:px-4 py-2 h-full rounded-full border-transparent"
                             pillClass="rounded-full border-transparent"
                             items={[
-                                { name: "Anime", isCurrent: pageType === "anime", onClick: () => setPageType("anime") },
-                                { name: "Schedule", isCurrent: pageType === "schedule", onClick: () => setPageType("schedule") },
+                                { name: "Anime", isCurrent: searchType === "anime", onClick: () => openTab("anime") },
+                                { name: "Donghua", isCurrent: searchType === "donghua", onClick: () => openTab("donghua") },
+                                { name: "Studios", isCurrent: searchType === "studios", onClick: () => openTab("studios") },
+                                { name: "Schedule", isCurrent: searchType === "schedule", onClick: () => openTab("schedule") },
                                 ...(serverStatus?.settings?.library?.enableManga ? [{
                                     name: "Manga",
-                                    isCurrent: pageType === "manga",
-                                    onClick: () => setPageType("manga"),
+                                    isCurrent: searchType === "manga",
+                                    onClick: () => openTab("manga"),
                                 }] : []),
                             ]}
                         />
@@ -93,7 +101,7 @@ export default function Page() {
                 <PluginWebviewSlot slot="after-discover-screen-header" />
 
                 <AnimatePresence mode="wait" initial={false}>
-                    {pageType === "anime" && <PageWrapper
+                    {searchType === "anime" && <PageWrapper
                         key="anime"
                         className="relative 2xl:order-first pb-10 pt-4 space-y-8"
                         {...{
@@ -106,6 +114,13 @@ export default function Page() {
                         }}
                         data-discover-page-anime-container
                     >
+                        <Select
+                            label="Origin"
+                            options={[...DISCOVER_ORIGINS]}
+                            value={origin}
+                            onValueChange={value => setOrigin(value as DiscoverOrigin)}
+                            className="w-full sm:max-w-56"
+                        />
                         <div className="space-y-2 z-[5] relative" data-discover-page-anime-trending-container>
                             <h2>Trending Right Now</h2>
                             <DiscoverTrending />
@@ -133,7 +148,13 @@ export default function Page() {
                         {/*    <DiscoverPopular />*/}
                         {/*</div>*/}
                     </PageWrapper>}
-                    {pageType === "schedule" && <PageWrapper
+                    {searchType === "donghua" && <PageWrapper key="donghua" className="space-y-6 pb-10">
+                        <DiscoverDonghua />
+                    </PageWrapper>}
+                    {searchType === "studios" && <PageWrapper key="studios" className="space-y-6 pb-10">
+                        <DiscoverStudios />
+                    </PageWrapper>}
+                    {searchType === "schedule" && <PageWrapper
                         key="schedule"
                         className="relative 2xl:order-first pb-10 pt-4"
                         data-discover-page-schedule-container
@@ -148,7 +169,7 @@ export default function Page() {
                     >
                         <DiscoverAiringSchedule />
                     </PageWrapper>}
-                    {pageType === "manga" && <PageWrapper
+                    {searchType === "manga" && <PageWrapper
                         key="manga"
                         className="relative 2xl:order-first pb-10 pt-4"
                         data-discover-page-manga-container
@@ -184,6 +205,6 @@ export default function Page() {
                 </AnimatePresence>
 
             </motion.div>
-        </>
+        </DiscoverOriginContext.Provider>
     )
 }

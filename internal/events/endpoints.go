@@ -7,6 +7,8 @@ const (
 	AnilistListMangaEndpoint                           = "MANGA-anilist-list-manga"
 	AnilistListMissedSequelsEndpoint                   = "ANILIST-anilist-list-missed-sequels"
 	AnilistListRecentAiringAnimeEndpoint               = "ANILIST-anilist-list-recent-airing-anime"
+	AnilistStudioCatalogEndpoint                       = "ANILIST-STUDIO-anilist-studio-catalog"
+	AnilistStudioSearchEndpoint                        = "ANILIST-STUDIO-anilist-studio-search"
 	AnimeEntryBulkActionEndpoint                       = "ANIME-ENTRIES-anime-entry-bulk-action"
 	AnimeEntryManualMatchEndpoint                      = "ANIME-ENTRIES-anime-entry-manual-match"
 	CancelDiscordActivityEndpoint                      = "DISCORD-cancel-discord-activity"

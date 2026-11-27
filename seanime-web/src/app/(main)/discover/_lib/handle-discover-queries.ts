@@ -1,5 +1,6 @@
 import { AL_MediaSeason } from "@/api/generated/types"
 import { useAnilistListAnime } from "@/api/hooks/anilist.hooks"
+import { useDiscoverOriginVariables } from "./discover-origin"
 import { atom } from "jotai"
 import { useAtomValue } from "jotai/react"
 import { useInView } from "motion/react"
@@ -12,6 +13,7 @@ export function useDiscoverTrendingAnime() {
     const genres = useAtomValue(__discover_trendingGenresAtom)
 
     return useAnilistListAnime({
+        ...useDiscoverOriginVariables(),
         page: 1,
         perPage: 20,
         sort: ["TRENDING_DESC"],
@@ -51,6 +53,7 @@ export function useDiscoverCurrentSeasonAnime(ref: any) {
 
 
     return useAnilistListAnime({
+        ...useDiscoverOriginVariables(),
         page: 1,
         perPage: 20,
         sort: ["SCORE_DESC"],
@@ -92,6 +95,7 @@ export function useDiscoverPastSeasonAnime(ref: any) {
     const pastYear = season === "WINTER" ? currentYear - 1 : currentYear
 
     return useAnilistListAnime({
+        ...useDiscoverOriginVariables(),
         page: 1,
         perPage: 20,
         sort: ["SCORE_DESC"],
@@ -104,6 +108,7 @@ export function useDiscoverPastSeasonAnime(ref: any) {
 export function useDiscoverUpcomingAnime(ref: any) {
     const isInView = useInView(ref, { once: true })
     return useAnilistListAnime({
+        ...useDiscoverOriginVariables(),
         page: 1,
         perPage: 20,
         sort: ["TRENDING_DESC"],
@@ -114,6 +119,7 @@ export function useDiscoverUpcomingAnime(ref: any) {
 export function useDiscoverPopularAnime(ref: any) {
     const isInView = useInView(ref, { once: true })
     return useAnilistListAnime({
+        ...useDiscoverOriginVariables(),
         page: 1,
         perPage: 20,
         sort: ["POPULARITY_DESC"],
@@ -123,6 +129,7 @@ export function useDiscoverPopularAnime(ref: any) {
 export function useDiscoverTrendingMovies(ref: any) {
     const isInView = useInView(ref, { once: true })
     return useAnilistListAnime({
+        ...useDiscoverOriginVariables(),
         page: 1,
         perPage: 20,
         format: "MOVIE",

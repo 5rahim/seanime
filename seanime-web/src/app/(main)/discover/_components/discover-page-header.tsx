@@ -16,6 +16,7 @@ import {
     __discover_setMangaRandomNumberAtom,
 } from "@/app/(main)/discover/_containers/discover-trending-country"
 import { __discord_pageTypeAtom } from "@/app/(main)/discover/_lib/discover.atoms"
+import { DiscoverOriginContext, matchesDiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import { imageShimmer } from "@/components/shared/image-helpers"
 import { SeaImage } from "@/components/shared/sea-image"
 import { SeaLink } from "@/components/shared/sea-link"
@@ -286,6 +287,9 @@ function MediaMetadata({ media, pageType, isTransitioning, onHoverChange }: Medi
                 </SeaLink>
 
                 <div className="flex flex-wrap gap-2">
+                    {pageType === "anime" && media.countryOfOrigin === "CN" && (
+                        <span className="px-1 text-sm font-semibold text-brand-200">Donghua</span>
+                    )}
                     {media.genres?.slice(0, 3).map((genre) => (
                         <div key={genre} className="text-sm font-semibold px-1 text-gray-300">
                             {genre}
@@ -353,7 +357,9 @@ export function DiscoverPageHeader({ playTrailer }: { playTrailer?: boolean }) {
     const pathname = usePathname()
 
     const [pageType, setPageType] = useAtom(__discord_pageTypeAtom)
-    const randomTrending = useAtomValue(__discover_randomTrendingAtom)
+    const featured = useAtomValue(__discover_randomTrendingAtom)
+    const origin = React.useContext(DiscoverOriginContext)
+    const randomTrending = matchesDiscoverOrigin(origin, featured?.countryOfOrigin) ? featured : undefined
     const isTransitioning = useAtomValue(__discover_headerIsTransitioningAtom)
     const [isHoveringHeader, setHoveringHeader] = useAtom(__discover_hoveringHeaderAtom)
 

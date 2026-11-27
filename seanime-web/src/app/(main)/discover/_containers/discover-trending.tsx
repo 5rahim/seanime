@@ -4,6 +4,7 @@ import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components
 import { MediaGenreSelector } from "@/app/(main)/_features/media/_components/media-genre-selector"
 import { __discover_clickedCarouselDotAtom, __discover_hoveringHeaderAtom } from "@/app/(main)/discover/_components/discover-page-header"
 import { __discover_trendingGenresAtom, useDiscoverTrendingAnime } from "@/app/(main)/discover/_lib/handle-discover-queries"
+import { DiscoverOriginContext } from "@/app/(main)/discover/_lib/discover-origin"
 import { ADVANCED_SEARCH_MEDIA_GENRES } from "@/app/(main)/search/_lib/advanced-search-constants"
 import { Carousel, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
 import { atom } from "jotai"
@@ -24,6 +25,7 @@ export const __discover_setAnimeRandomNumberAtom = atom(
 export function DiscoverTrending() {
 
     const { data, isLoading } = useDiscoverTrendingAnime()
+    const origin = React.useContext(DiscoverOriginContext)
     const setRandomTrendingAtom = useSetAtom(__discover_randomTrendingAtom)
     const isHoveringHeader = useAtomValue(__discover_hoveringHeaderAtom)
     const clickedHeaderDot = useAtomValue(__discover_clickedCarouselDotAtom) // clears interval
@@ -67,28 +69,11 @@ export function DiscoverTrending() {
         }
     }, [animeRandomNumber])
 
-    const firedRef = React.useRef(false)
     React.useEffect(() => {
-        if (!firedRef.current && data) {
-            const mediaItems = data?.Page?.media?.filter(Boolean)?.filter(n => n.status !== "NOT_YET_RELEASED") || []
-            setAnimeTotalItems(mediaItems.length)
-            const random = mediaItems[randomNumber]
-            if (random) {
-                setRandomTrendingAtom(random)
-                firedRef.current = true
-            }
-        }
-    }, [data, randomNumber])
-
-    React.useEffect(() => {
-        if (firedRef.current) {
-            const mediaItems = data?.Page?.media?.filter(Boolean)?.filter(n => n.status !== "NOT_YET_RELEASED") || []
-            const random = mediaItems[randomNumber]
-            if (random) {
-                setRandomTrendingAtom(random)
-            }
-        }
-    }, [randomNumber, data])
+        const mediaItems = data?.Page?.media?.filter(Boolean).filter(n => n.status !== "NOT_YET_RELEASED") ?? []
+        setAnimeTotalItems(mediaItems.length)
+        setRandomTrendingAtom(mediaItems.length ? mediaItems[randomNumber % mediaItems.length] : undefined)
+    }, [randomNumber, data, setAnimeTotalItems, setRandomTrendingAtom])
 
     return (
         <Carousel
@@ -110,6 +95,7 @@ export function DiscoverTrending() {
                             key={media.id}
                             media={media}
                             showLibraryBadge
+                            showDonghuaBadge={origin !== undefined}
                             containerClassName="basis-[200px] md:basis-[250px] mx-2 mt-8 mb-0"
                             showTrailer
                             type="anime"

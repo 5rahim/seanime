@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"seanime/internal/constants"
 	"seanime/internal/updater"
 	"seanime/internal/util/result"
 	"strings"
@@ -23,6 +24,9 @@ import (
 //	@route /api/v1/install-update [POST]
 //	@returns handlers.Status
 func (h *Handler) HandleInstallLatestUpdate(c echo.Context) error {
+	if !constants.SelfUpdatesEnabled {
+		return h.RespondWithError(c, errors.New("Soranime has no self-update feed"))
+	}
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
 		return h.RespondWithError(c, errors.New("self-updating is not supported on mobile platforms"))
 	}
@@ -60,6 +64,9 @@ func (h *Handler) HandleInstallLatestUpdate(c echo.Context) error {
 //	@route /api/v1/check-for-updates [POST]
 //	@returns updater.Update
 func (h *Handler) HandleCheckForUpdates(c echo.Context) error {
+	if !constants.SelfUpdatesEnabled {
+		return h.RespondWithData(c, &updater.Update{})
+	}
 	// Temporarily enable update checking (bypasses disableUpdateCheck setting)
 	h.App.Updater.SetEnabled(true)
 	defer h.App.Updater.SetEnabled(!h.App.Settings.Library.DisableUpdateCheck)
@@ -82,6 +89,9 @@ func (h *Handler) HandleCheckForUpdates(c echo.Context) error {
 //	@route /api/v1/latest-update [GET]
 //	@returns updater.Update
 func (h *Handler) HandleGetLatestUpdate(c echo.Context) error {
+	if !constants.SelfUpdatesEnabled {
+		return h.RespondWithData(c, &updater.Update{})
+	}
 	update, err := h.App.Updater.GetLatestUpdate()
 	if err != nil {
 		return h.RespondWithData(c, &updater.Update{})

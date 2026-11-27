@@ -473,6 +473,15 @@
           "typescriptType": "string",
           "required": false,
           "descriptions": []
+        },
+        {
+          "name": "CountryOfOriginNotIn",
+          "jsonName": "countryOfOriginNotIn",
+          "goType": "[]string",
+          "usedStructType": "",
+          "typescriptType": "Array\u003cstring\u003e",
+          "required": false,
+          "descriptions": []
         }
       ],
       "returns": "anilist.ListAnime",
@@ -692,6 +701,107 @@
       "returns": "bool",
       "returnGoType": "bool",
       "returnTypescriptType": "boolean"
+    }
+  },
+  {
+    "name": "HandleAnilistStudioSearch",
+    "trimmedName": "AnilistStudioSearch",
+    "comments": [
+      "HandleAnilistStudioSearch",
+      "",
+      "\t@summary searches for studios by name.",
+      "\t@route /api/v1/anilist/studio-search [POST]",
+      "\t@returns anilist.StudioSearch",
+      ""
+    ],
+    "filepath": "internal/handlers/anilist_studio.go",
+    "filename": "anilist_studio.go",
+    "api": {
+      "summary": "searches for studios by name.",
+      "descriptions": [],
+      "endpoint": "/api/v1/anilist/studio-search",
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "bodyFields": [
+        {
+          "name": "Search",
+          "jsonName": "search",
+          "goType": "string",
+          "usedStructType": "",
+          "typescriptType": "string",
+          "required": true,
+          "descriptions": []
+        }
+      ],
+      "returns": "anilist.StudioSearch",
+      "returnGoType": "anilist.StudioSearch",
+      "returnTypescriptType": "AL_StudioSearch"
+    }
+  },
+  {
+    "name": "HandleAnilistStudioCatalog",
+    "trimmedName": "AnilistStudioCatalog",
+    "comments": [
+      "HandleAnilistStudioCatalog",
+      "",
+      "\t@summary lists anime credited to a studio.",
+      "\t@route /api/v1/anilist/studio-catalog [POST]",
+      "\t@returns anilist.StudioCatalog",
+      ""
+    ],
+    "filepath": "internal/handlers/anilist_studio.go",
+    "filename": "anilist_studio.go",
+    "api": {
+      "summary": "lists anime credited to a studio.",
+      "descriptions": [],
+      "endpoint": "/api/v1/anilist/studio-catalog",
+      "methods": [
+        "POST"
+      ],
+      "params": [],
+      "bodyFields": [
+        {
+          "name": "ID",
+          "jsonName": "id",
+          "goType": "int",
+          "usedStructType": "",
+          "typescriptType": "number",
+          "required": true,
+          "descriptions": []
+        },
+        {
+          "name": "Page",
+          "jsonName": "page",
+          "goType": "int",
+          "usedStructType": "",
+          "typescriptType": "number",
+          "required": true,
+          "descriptions": []
+        },
+        {
+          "name": "Sort",
+          "jsonName": "sort",
+          "goType": "[]anilist.MediaSort",
+          "usedStructType": "anilist.MediaSort",
+          "typescriptType": "Array\u003cAL_MediaSort\u003e",
+          "required": false,
+          "descriptions": []
+        },
+        {
+          "name": "MainOnly",
+          "jsonName": "mainOnly",
+          "goType": "bool",
+          "usedStructType": "",
+          "typescriptType": "boolean",
+          "required": true,
+          "descriptions": []
+        }
+      ],
+      "returns": "anilist.StudioCatalog",
+      "returnGoType": "anilist.StudioCatalog",
+      "returnTypescriptType": "AL_StudioCatalog"
     }
   },
   {

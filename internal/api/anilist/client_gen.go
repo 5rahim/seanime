@@ -17,7 +17,7 @@ type GithubGraphQLClient interface {
 	SearchBaseAnimeByIds(ctx context.Context, ids []*int, page *int, perPage *int, status []*MediaStatus, inCollection *bool, sort []*MediaSort, season *MediaSeason, year *int, genre *string, format *MediaFormat, interceptors ...clientv2.RequestInterceptor) (*SearchBaseAnimeByIds, error)
 	CompleteAnimeByID(ctx context.Context, id *int, interceptors ...clientv2.RequestInterceptor) (*CompleteAnimeByID, error)
 	AnimeDetailsByID(ctx context.Context, id *int, interceptors ...clientv2.RequestInterceptor) (*AnimeDetailsByID, error)
-	ListAnime(ctx context.Context, page *int, search *string, perPage *int, sort []*MediaSort, status []*MediaStatus, genres []*string, tags []*string, averageScoreGreater *int, season *MediaSeason, seasonYear *int, format *MediaFormat, isAdult *bool, interceptors ...clientv2.RequestInterceptor) (*ListAnime, error)
+	ListAnime(ctx context.Context, page *int, search *string, perPage *int, sort []*MediaSort, status []*MediaStatus, genres []*string, tags []*string, averageScoreGreater *int, season *MediaSeason, seasonYear *int, format *MediaFormat, isAdult *bool, countryOfOrigin *string, countryOfOriginNotIn []*string, interceptors ...clientv2.RequestInterceptor) (*ListAnime, error)
 	ListAnimeAll(ctx context.Context, page *int, search *string, perPage *int, sort []*MediaSort, status []*MediaStatus, genres []*string, tags []*string, averageScoreGreater *int, season *MediaSeason, seasonYear *int, format *MediaFormat, interceptors ...clientv2.RequestInterceptor) (*ListAnimeAll, error)
 	ListRecentAnime(ctx context.Context, page *int, perPage *int, airingAtGreater *int, airingAtLesser *int, notYetAired *bool, interceptors ...clientv2.RequestInterceptor) (*ListRecentAnime, error)
 	AnimeAiringSchedule(ctx context.Context, ids []*int, season *MediaSeason, seasonYear *int, previousSeason *MediaSeason, previousSeasonYear *int, nextSeason *MediaSeason, nextSeasonYear *int, interceptors ...clientv2.RequestInterceptor) (*AnimeAiringSchedule, error)
@@ -35,6 +35,8 @@ type GithubGraphQLClient interface {
 	ListMangaAll(ctx context.Context, page *int, search *string, perPage *int, sort []*MediaSort, status []*MediaStatus, genres []*string, tags []*string, averageScoreGreater *int, startDateGreater *string, startDateLesser *string, format *MediaFormat, countryOfOrigin *string, interceptors ...clientv2.RequestInterceptor) (*ListMangaAll, error)
 	ViewerStats(ctx context.Context, interceptors ...clientv2.RequestInterceptor) (*ViewerStats, error)
 	StudioDetails(ctx context.Context, id *int, interceptors ...clientv2.RequestInterceptor) (*StudioDetails, error)
+	StudioSearch(ctx context.Context, search string, interceptors ...clientv2.RequestInterceptor) (*StudioSearch, error)
+	StudioCatalog(ctx context.Context, id int, page int, sort []*MediaSort, isMain *bool, interceptors ...clientv2.RequestInterceptor) (*StudioCatalog, error)
 	GetViewer(ctx context.Context, interceptors ...clientv2.RequestInterceptor) (*GetViewer, error)
 }
 
@@ -7733,6 +7735,246 @@ func (t *StudioDetails_Studio) GetName() string {
 	return t.Name
 }
 
+type StudioSearch_Page_Studios struct {
+	ID                int    "json:\"id\" graphql:\"id\""
+	IsAnimationStudio bool   "json:\"isAnimationStudio\" graphql:\"isAnimationStudio\""
+	Name              string "json:\"name\" graphql:\"name\""
+}
+
+func (t *StudioSearch_Page_Studios) GetID() int {
+	if t == nil {
+		t = &StudioSearch_Page_Studios{}
+	}
+	return t.ID
+}
+func (t *StudioSearch_Page_Studios) GetIsAnimationStudio() bool {
+	if t == nil {
+		t = &StudioSearch_Page_Studios{}
+	}
+	return t.IsAnimationStudio
+}
+func (t *StudioSearch_Page_Studios) GetName() string {
+	if t == nil {
+		t = &StudioSearch_Page_Studios{}
+	}
+	return t.Name
+}
+
+type StudioSearch_Page struct {
+	Studios []*StudioSearch_Page_Studios "json:\"studios,omitempty\" graphql:\"studios\""
+}
+
+func (t *StudioSearch_Page) GetStudios() []*StudioSearch_Page_Studios {
+	if t == nil {
+		t = &StudioSearch_Page{}
+	}
+	return t.Studios
+}
+
+type StudioCatalog_Studio_Media_PageInfo struct {
+	HasNextPage *bool "json:\"hasNextPage,omitempty\" graphql:\"hasNextPage\""
+}
+
+func (t *StudioCatalog_Studio_Media_PageInfo) GetHasNextPage() *bool {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_PageInfo{}
+	}
+	return t.HasNextPage
+}
+
+type StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer struct {
+	ID        *string "json:\"id,omitempty\" graphql:\"id\""
+	Site      *string "json:\"site,omitempty\" graphql:\"site\""
+	Thumbnail *string "json:\"thumbnail,omitempty\" graphql:\"thumbnail\""
+}
+
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer) GetID() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer{}
+	}
+	return t.ID
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer) GetSite() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer{}
+	}
+	return t.Site
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer) GetThumbnail() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Trailer{}
+	}
+	return t.Thumbnail
+}
+
+type StudioCatalog_Studio_Media_Nodes_BaseAnime_Title struct {
+	English       *string "json:\"english,omitempty\" graphql:\"english\""
+	Native        *string "json:\"native,omitempty\" graphql:\"native\""
+	Romaji        *string "json:\"romaji,omitempty\" graphql:\"romaji\""
+	UserPreferred *string "json:\"userPreferred,omitempty\" graphql:\"userPreferred\""
+}
+
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Title) GetEnglish() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Title{}
+	}
+	return t.English
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Title) GetNative() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Title{}
+	}
+	return t.Native
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Title) GetRomaji() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Title{}
+	}
+	return t.Romaji
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_Title) GetUserPreferred() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_Title{}
+	}
+	return t.UserPreferred
+}
+
+type StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage struct {
+	Color      *string "json:\"color,omitempty\" graphql:\"color\""
+	ExtraLarge *string "json:\"extraLarge,omitempty\" graphql:\"extraLarge\""
+	Large      *string "json:\"large,omitempty\" graphql:\"large\""
+	Medium     *string "json:\"medium,omitempty\" graphql:\"medium\""
+}
+
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage) GetColor() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage{}
+	}
+	return t.Color
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage) GetExtraLarge() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage{}
+	}
+	return t.ExtraLarge
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage) GetLarge() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage{}
+	}
+	return t.Large
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage) GetMedium() *string {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_CoverImage{}
+	}
+	return t.Medium
+}
+
+type StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate struct {
+	Day   *int "json:\"day,omitempty\" graphql:\"day\""
+	Month *int "json:\"month,omitempty\" graphql:\"month\""
+	Year  *int "json:\"year,omitempty\" graphql:\"year\""
+}
+
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate) GetDay() *int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate{}
+	}
+	return t.Day
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate) GetMonth() *int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate{}
+	}
+	return t.Month
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate) GetYear() *int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_StartDate{}
+	}
+	return t.Year
+}
+
+type StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate struct {
+	Day   *int "json:\"day,omitempty\" graphql:\"day\""
+	Month *int "json:\"month,omitempty\" graphql:\"month\""
+	Year  *int "json:\"year,omitempty\" graphql:\"year\""
+}
+
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate) GetDay() *int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate{}
+	}
+	return t.Day
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate) GetMonth() *int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate{}
+	}
+	return t.Month
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate) GetYear() *int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_EndDate{}
+	}
+	return t.Year
+}
+
+type StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode struct {
+	AiringAt        int "json:\"airingAt\" graphql:\"airingAt\""
+	Episode         int "json:\"episode\" graphql:\"episode\""
+	TimeUntilAiring int "json:\"timeUntilAiring\" graphql:\"timeUntilAiring\""
+}
+
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode) GetAiringAt() int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode{}
+	}
+	return t.AiringAt
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode) GetEpisode() int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode{}
+	}
+	return t.Episode
+}
+func (t *StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode) GetTimeUntilAiring() int {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media_Nodes_BaseAnime_NextAiringEpisode{}
+	}
+	return t.TimeUntilAiring
+}
+
+type StudioCatalog_Studio_Media struct {
+	Nodes    []*BaseAnime                         "json:\"nodes,omitempty\" graphql:\"nodes\""
+	PageInfo *StudioCatalog_Studio_Media_PageInfo "json:\"pageInfo,omitempty\" graphql:\"pageInfo\""
+}
+
+func (t *StudioCatalog_Studio_Media) GetNodes() []*BaseAnime {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media{}
+	}
+	return t.Nodes
+}
+func (t *StudioCatalog_Studio_Media) GetPageInfo() *StudioCatalog_Studio_Media_PageInfo {
+	if t == nil {
+		t = &StudioCatalog_Studio_Media{}
+	}
+	return t.PageInfo
+}
+
+type StudioCatalog_Studio struct {
+	Media *StudioCatalog_Studio_Media "json:\"media,omitempty\" graphql:\"media\""
+}
+
+func (t *StudioCatalog_Studio) GetMedia() *StudioCatalog_Studio_Media {
+	if t == nil {
+		t = &StudioCatalog_Studio{}
+	}
+	return t.Media
+}
+
 type GetViewer_Viewer_Avatar struct {
 	Large  *string "json:\"large,omitempty\" graphql:\"large\""
 	Medium *string "json:\"medium,omitempty\" graphql:\"medium\""
@@ -8125,6 +8367,28 @@ type StudioDetails struct {
 func (t *StudioDetails) GetStudio() *StudioDetails_Studio {
 	if t == nil {
 		t = &StudioDetails{}
+	}
+	return t.Studio
+}
+
+type StudioSearch struct {
+	Page *StudioSearch_Page "json:\"Page,omitempty\" graphql:\"Page\""
+}
+
+func (t *StudioSearch) GetPage() *StudioSearch_Page {
+	if t == nil {
+		t = &StudioSearch{}
+	}
+	return t.Page
+}
+
+type StudioCatalog struct {
+	Studio *StudioCatalog_Studio "json:\"Studio,omitempty\" graphql:\"Studio\""
+}
+
+func (t *StudioCatalog) GetStudio() *StudioCatalog_Studio {
+	if t == nil {
+		t = &StudioCatalog{}
 	}
 	return t.Studio
 }
@@ -9013,7 +9277,7 @@ func (c *Client) AnimeDetailsByID(ctx context.Context, id *int, interceptors ...
 	return &res, nil
 }
 
-const ListAnimeDocument = `query ListAnime ($page: Int, $search: String, $perPage: Int, $sort: [MediaSort], $status: [MediaStatus], $genres: [String], $tags: [String], $averageScore_greater: Int, $season: MediaSeason, $seasonYear: Int, $format: MediaFormat, $isAdult: Boolean) {
+const ListAnimeDocument = `query ListAnime ($page: Int, $search: String, $perPage: Int, $sort: [MediaSort], $status: [MediaStatus], $genres: [String], $tags: [String], $averageScore_greater: Int, $season: MediaSeason, $seasonYear: Int, $format: MediaFormat, $isAdult: Boolean, $countryOfOrigin: CountryCode, $countryOfOrigin_not_in: [CountryCode]) {
 	Page(page: $page, perPage: $perPage) {
 		pageInfo {
 			hasNextPage
@@ -9022,7 +9286,7 @@ const ListAnimeDocument = `query ListAnime ($page: Int, $search: String, $perPag
 			currentPage
 			lastPage
 		}
-		media(type: ANIME, search: $search, sort: $sort, status_in: $status, isAdult: $isAdult, format: $format, genre_in: $genres, tag_in: $tags, averageScore_greater: $averageScore_greater, season: $season, seasonYear: $seasonYear, format_not: MUSIC) {
+		media(type: ANIME, search: $search, sort: $sort, status_in: $status, isAdult: $isAdult, countryOfOrigin: $countryOfOrigin, countryOfOrigin_not_in: $countryOfOrigin_not_in, format: $format, genre_in: $genres, tag_in: $tags, averageScore_greater: $averageScore_greater, season: $season, seasonYear: $seasonYear, format_not: MUSIC) {
 			... baseAnime
 		}
 	}
@@ -9080,20 +9344,22 @@ fragment baseAnime on Media {
 }
 `
 
-func (c *Client) ListAnime(ctx context.Context, page *int, search *string, perPage *int, sort []*MediaSort, status []*MediaStatus, genres []*string, tags []*string, averageScoreGreater *int, season *MediaSeason, seasonYear *int, format *MediaFormat, isAdult *bool, interceptors ...clientv2.RequestInterceptor) (*ListAnime, error) {
+func (c *Client) ListAnime(ctx context.Context, page *int, search *string, perPage *int, sort []*MediaSort, status []*MediaStatus, genres []*string, tags []*string, averageScoreGreater *int, season *MediaSeason, seasonYear *int, format *MediaFormat, isAdult *bool, countryOfOrigin *string, countryOfOriginNotIn []*string, interceptors ...clientv2.RequestInterceptor) (*ListAnime, error) {
 	vars := map[string]any{
-		"page":                 page,
-		"search":               search,
-		"perPage":              perPage,
-		"sort":                 sort,
-		"status":               status,
-		"genres":               genres,
-		"tags":                 tags,
-		"averageScore_greater": averageScoreGreater,
-		"season":               season,
-		"seasonYear":           seasonYear,
-		"format":               format,
-		"isAdult":              isAdult,
+		"page":                   page,
+		"search":                 search,
+		"perPage":                perPage,
+		"sort":                   sort,
+		"status":                 status,
+		"genres":                 genres,
+		"tags":                   tags,
+		"averageScore_greater":   averageScoreGreater,
+		"season":                 season,
+		"seasonYear":             seasonYear,
+		"format":                 format,
+		"isAdult":                isAdult,
+		"countryOfOrigin":        countryOfOrigin,
+		"countryOfOrigin_not_in": countryOfOriginNotIn,
 	}
 
 	var res ListAnime
@@ -10323,6 +10589,119 @@ func (c *Client) StudioDetails(ctx context.Context, id *int, interceptors ...cli
 	return &res, nil
 }
 
+const StudioSearchDocument = `query StudioSearch ($search: String!) {
+	Page(page: 1, perPage: 20) {
+		studios(search: $search, sort: [SEARCH_MATCH,FAVOURITES_DESC]) {
+			id
+			name
+			isAnimationStudio
+		}
+	}
+}
+`
+
+func (c *Client) StudioSearch(ctx context.Context, search string, interceptors ...clientv2.RequestInterceptor) (*StudioSearch, error) {
+	vars := map[string]any{
+		"search": search,
+	}
+
+	var res StudioSearch
+	if err := c.Client.Post(ctx, "StudioSearch", StudioSearchDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const StudioCatalogDocument = `query StudioCatalog ($id: Int!, $page: Int!, $sort: [MediaSort], $isMain: Boolean) {
+	Studio(id: $id) {
+		media(page: $page, perPage: 24, sort: $sort, isMain: $isMain) {
+			pageInfo {
+				hasNextPage
+			}
+			nodes {
+				... baseAnime
+			}
+		}
+	}
+}
+fragment baseAnime on Media {
+	id
+	idMal
+	siteUrl
+	status(version: 2)
+	season
+	type
+	format
+	seasonYear
+	bannerImage
+	episodes
+	synonyms
+	isAdult
+	countryOfOrigin
+	meanScore
+	description
+	genres
+	duration
+	trailer {
+		id
+		site
+		thumbnail
+	}
+	title {
+		userPreferred
+		romaji
+		english
+		native
+	}
+	coverImage {
+		extraLarge
+		large
+		medium
+		color
+	}
+	startDate {
+		year
+		month
+		day
+	}
+	endDate {
+		year
+		month
+		day
+	}
+	nextAiringEpisode {
+		airingAt
+		timeUntilAiring
+		episode
+	}
+}
+`
+
+func (c *Client) StudioCatalog(ctx context.Context, id int, page int, sort []*MediaSort, isMain *bool, interceptors ...clientv2.RequestInterceptor) (*StudioCatalog, error) {
+	vars := map[string]any{
+		"id":     id,
+		"page":   page,
+		"sort":   sort,
+		"isMain": isMain,
+	}
+
+	var res StudioCatalog
+	if err := c.Client.Post(ctx, "StudioCatalog", StudioCatalogDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
 const GetViewerDocument = `query GetViewer {
 	Viewer {
 		name
@@ -10383,5 +10762,7 @@ var DocumentOperationNames = map[string]string{
 	ListMangaAllDocument:                 "ListMangaAll",
 	ViewerStatsDocument:                  "ViewerStats",
 	StudioDetailsDocument:                "StudioDetails",
+	StudioSearchDocument:                 "StudioSearch",
+	StudioCatalogDocument:                "StudioCatalog",
 	GetViewerDocument:                    "GetViewer",
 }

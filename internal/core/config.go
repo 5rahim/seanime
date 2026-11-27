@@ -531,7 +531,7 @@ func initAppDataDir(definedDataDir string, logger *zerolog.Logger) (dataDir stri
 			return "", "", err
 		}
 		// Get the app directory
-		dataDir = filepath.Join(dataDir, "Seanime")
+		dataDir = filepath.Join(dataDir, constants.AppName)
 	}
 
 	// Create data dir if it doesn't exist

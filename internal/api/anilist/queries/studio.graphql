@@ -10,3 +10,26 @@ query StudioDetails($id: Int) {
     }
   }
 }
+
+query StudioSearch($search: String!) {
+  Page(page: 1, perPage: 20) {
+    studios(search: $search, sort: [SEARCH_MATCH, FAVOURITES_DESC]) {
+      id
+      name
+      isAnimationStudio
+    }
+  }
+}
+
+query StudioCatalog($id: Int!, $page: Int!, $sort: [MediaSort], $isMain: Boolean) {
+  Studio(id: $id) {
+    media(page: $page, perPage: 24, sort: $sort, isMain: $isMain) {
+      pageInfo {
+        hasNextPage
+      }
+      nodes {
+        ...baseAnime
+      }
+    }
+  }
+}

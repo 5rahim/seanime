@@ -1,6 +1,6 @@
 {
-  "name": "Seanime",
-  "short_name": "Seanime",
+  "name": "Soranime",
+  "short_name": "Soranime",
   "description": "Self-hosted, user-friendly media server for anime and manga.",
   "start_url": "/",
   "display": "standalone",

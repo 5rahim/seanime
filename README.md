@@ -4,7 +4,31 @@
 </a>
 </p>
 
-<h1 align="center"><b>Seanime</b></h1>
+<h1 align="center"><b>Soranime</b></h1>
+
+Soranime is a GPL-3.0 fork of [Seanime](https://github.com/5rahim/seanime) with expanded anime discovery. It is based on Seanime v3.10.5.
+
+- **Discover → Anime** has an Origin filter for all countries, excluding donghua, Japan, or China. Chinese entries display a Donghua label based on AniList’s country of origin.
+- **Discover → Donghua** lists Chinese animation from AniList with title search, sorting, and pagination.
+- **Discover → Studios** searches AniList studios and production companies by name and browses their credited titles. The main-studio filter narrows the list to primary credits.
+
+The server uses a separate `Soranime` data directory by default. To run alongside Seanime, start `soranime.exe --port 43212` on Windows or `./soranime --port 43212` on Linux/macOS, then open `http://127.0.0.1:43212/discover`. Soranime builds are installed manually.
+
+### Build from source on Windows
+
+From the repository root, use Go 1.27.1 and Node.js 22.12 or newer within the Node 22 line.
+
+```powershell
+Push-Location seanime-web
+npm ci
+npm run build
+Pop-Location
+New-Item -ItemType Directory -Force web | Out-Null
+Copy-Item seanime-web/out/* web -Recurse -Force
+go build -tags nosystray -trimpath -o soranime.exe .
+```
+
+See the [upstream build guide](DEVELOPMENT_AND_BUILD.md) for other platforms. The Studio and Donghua catalogs use AniList metadata and cover only titles and credits available in that catalog. The rest of this README describes the upstream project.
 
 <p align="center">
 <img src="https://s3.seanime.app/sea/img-20260508-090529-ioc20pjr--sq2.webp" alt="preview" width="100%"/>

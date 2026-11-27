@@ -131,6 +131,7 @@ export type AnilistListAnime_Variables = {
     format?: AL_MediaFormat
     isAdult?: boolean
     countryOfOrigin?: string
+    countryOfOriginNotIn?: Array<string>
 }
 
 /**
@@ -148,6 +149,35 @@ export type AnilistListRecentAiringAnime_Variables = {
     airingAt_lesser?: number
     notYetAired?: boolean
     sort?: Array<AL_AiringSort>
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// anilist_studio
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * - Filepath: internal/handlers/anilist_studio.go
+ * - Filename: anilist_studio.go
+ * - Endpoint: /api/v1/anilist/studio-search
+ * @description
+ * Route searches for studios by name.
+ */
+export type AnilistStudioSearch_Variables = {
+    search: string
+}
+
+/**
+ * - Filepath: internal/handlers/anilist_studio.go
+ * - Filename: anilist_studio.go
+ * - Endpoint: /api/v1/anilist/studio-catalog
+ * @description
+ * Route lists anime credited to a studio.
+ */
+export type AnilistStudioCatalog_Variables = {
+    id: number
+    page: number
+    sort?: Array<AL_MediaSort>
+    mainOnly: boolean
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

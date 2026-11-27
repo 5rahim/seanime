@@ -208,6 +208,8 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 	v1Anilist.GET("/media-details/:id", h.HandleGetAnilistAnimeDetails)
 
 	v1Anilist.GET("/studio-details/:id", h.HandleGetAnilistStudioDetails)
+	v1Anilist.POST("/studio-search", h.HandleAnilistStudioSearch)
+	v1Anilist.POST("/studio-catalog", h.HandleAnilistStudioCatalog)
 
 	v1Anilist.POST("/list-entry", h.HandleEditAnilistListEntry)
 

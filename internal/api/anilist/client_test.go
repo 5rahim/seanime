@@ -131,6 +131,7 @@ func TestListAnime(t *testing.T) {
 				tt.Format,
 				tt.IsAdult,
 				tt.CountryOfOrigin,
+				nil,
 			)
 
 			t.Log(cacheKey)
@@ -150,6 +151,7 @@ func TestListAnime(t *testing.T) {
 				tt.Format,
 				tt.IsAdult,
 				tt.CountryOfOrigin,
+				nil,
 				util.NewLogger(),
 				"",
 			)

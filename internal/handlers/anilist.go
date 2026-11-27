@@ -302,19 +302,20 @@ var (
 func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 
 	type body struct {
-		Page                *int                   `json:"page,omitempty"`
-		Search              *string                `json:"search,omitempty"`
-		PerPage             *int                   `json:"perPage,omitempty"`
-		Sort                []*anilist.MediaSort   `json:"sort,omitempty"`
-		Status              []*anilist.MediaStatus `json:"status,omitempty"`
-		Genres              []*string              `json:"genres,omitempty"`
-		Tags                []*string              `json:"tags,omitempty"`
-		AverageScoreGreater *int                   `json:"averageScore_greater,omitempty"`
-		Season              *anilist.MediaSeason   `json:"season,omitempty"`
-		SeasonYear          *int                   `json:"seasonYear,omitempty"`
-		Format              *anilist.MediaFormat   `json:"format,omitempty"`
-		IsAdult             *bool                  `json:"isAdult,omitempty"`
-		CountryOfOrigin     *string                `json:"countryOfOrigin,omitempty"`
+		Page                 *int                   `json:"page,omitempty"`
+		Search               *string                `json:"search,omitempty"`
+		PerPage              *int                   `json:"perPage,omitempty"`
+		Sort                 []*anilist.MediaSort   `json:"sort,omitempty"`
+		Status               []*anilist.MediaStatus `json:"status,omitempty"`
+		Genres               []*string              `json:"genres,omitempty"`
+		Tags                 []*string              `json:"tags,omitempty"`
+		AverageScoreGreater  *int                   `json:"averageScore_greater,omitempty"`
+		Season               *anilist.MediaSeason   `json:"season,omitempty"`
+		SeasonYear           *int                   `json:"seasonYear,omitempty"`
+		Format               *anilist.MediaFormat   `json:"format,omitempty"`
+		IsAdult              *bool                  `json:"isAdult,omitempty"`
+		CountryOfOrigin      *string                `json:"countryOfOrigin,omitempty"`
+		CountryOfOriginNotIn []string               `json:"countryOfOriginNotIn,omitempty"`
 	}
 
 	p := new(body)
@@ -322,9 +323,11 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		return h.RespondWithError(c, err)
 	}
 
-	if p.Page == nil || p.PerPage == nil {
-		*p.Page = 1
-		*p.PerPage = 20
+	if p.Page == nil {
+		p.Page = new(1)
+	}
+	if p.PerPage == nil {
+		p.PerPage = new(20)
 	}
 
 	var isAdult *bool = nil
@@ -346,6 +349,7 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		p.Format,
 		isAdult,
 		p.CountryOfOrigin,
+		p.CountryOfOriginNotIn,
 	)
 
 	cached, ok := anilistListAnimeCache.Get(cacheKey)
@@ -368,6 +372,7 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		p.Format,
 		isAdult,
 		p.CountryOfOrigin,
+		p.CountryOfOriginNotIn,
 		h.App.Logger,
 		h.App.GetUserAnilistToken(),
 	)

@@ -145,6 +145,18 @@ export const API_ENDPOINTS = {
             endpoint: "/api/v1/anilist/cache-layer/status",
         },
     },
+    ANILIST_STUDIO: {
+        AnilistStudioSearch: {
+            key: "ANILIST-STUDIO-anilist-studio-search",
+            methods: ["POST"],
+            endpoint: "/api/v1/anilist/studio-search",
+        },
+        AnilistStudioCatalog: {
+            key: "ANILIST-STUDIO-anilist-studio-catalog",
+            methods: ["POST"],
+            endpoint: "/api/v1/anilist/studio-catalog",
+        },
+    },
     ANIME: {
         /**
          *  @description

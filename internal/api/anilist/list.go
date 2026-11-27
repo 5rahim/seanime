@@ -145,6 +145,7 @@ func ListAnimeM(
 	Format *MediaFormat,
 	IsAdult *bool,
 	CountryOfOrigin *string,
+	CountryOfOriginNotIn []string,
 	logger *zerolog.Logger,
 	token string,
 ) (*ListAnime, error) {
@@ -188,6 +189,9 @@ func ListAnimeM(
 	}
 	if CountryOfOrigin != nil {
 		variables["countryOfOrigin"] = *CountryOfOrigin
+	}
+	if len(CountryOfOriginNotIn) != 0 {
+		variables["countryOfOrigin_not_in"] = CountryOfOriginNotIn
 	}
 	requestBody, err := json.Marshal(map[string]interface{}{
 		"query":     ListAnimeDocument,
@@ -375,6 +379,7 @@ func ListAnimeCacheKey(
 	Format *MediaFormat,
 	IsAdult *bool,
 	CountryOfOrigin *string,
+	CountryOfOriginNotIn []string,
 ) string {
 
 	key := "ListAnime"
@@ -415,7 +420,10 @@ func ListAnimeCacheKey(
 		key += fmt.Sprintf("_%t", *IsAdult)
 	}
 	if CountryOfOrigin != nil {
-		key += fmt.Sprintf("_%s", *CountryOfOrigin)
+		key += fmt.Sprintf("_country=%q", *CountryOfOrigin)
+	}
+	if len(CountryOfOriginNotIn) != 0 {
+		key += fmt.Sprintf("_excludedCountries=%q", CountryOfOriginNotIn)
 	}
 	return key
 

@@ -70,6 +70,7 @@ type MediaEntryCardProps<T extends "anime" | "manga"> = {
     listData?: T extends "anime" ? Anime_EntryListData : T extends "manga" ? Manga_EntryListData : never
     showLibraryBadge?: T extends "anime" ? boolean : never
     showTrailer?: T extends "anime" ? boolean : never
+    showDonghuaBadge?: T extends "anime" ? boolean : never
     libraryData?: T extends "anime" ? Anime_EntryLibraryData : never
     nakamaLibraryData?: T extends "anime" ? Anime_NakamaEntryLibraryData : never
     hideUnseenCountBadge?: boolean
@@ -465,6 +466,9 @@ export function MediaEntryCard<T extends "anime" | "manga">(props: MediaEntryCar
 
             </MediaEntryCardBody>
 
+            {props.showDonghuaBadge && media.countryOfOrigin === "CN" && (
+                <Badge intent="gray" size="sm" className="mb-1 w-fit text-brand-200">Donghua</Badge>
+            )}
             <MediaEntryCardTitleSection
                 title={media.title?.userPreferred || ""}
                 year={(media as AL_BaseAnime).seasonYear ?? media.startDate?.year}

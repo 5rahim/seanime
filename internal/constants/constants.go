@@ -7,6 +7,8 @@ import (
 
 const (
 	Version              = "3.10.5"
+	AppName              = "Soranime"
+	SelfUpdatesEnabled   = false
 	VersionName          = "Saisei"
 	GcTime               = time.Minute * 30
 	ConfigFileName       = "config.toml"

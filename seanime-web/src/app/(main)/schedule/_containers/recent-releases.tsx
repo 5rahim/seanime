@@ -1,12 +1,14 @@
 import { useAnilistListRecentAiringAnime } from "@/api/hooks/anilist.hooks"
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components/media-entry-card-skeleton"
+import { DiscoverOriginContext, matchesDiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import { AppLayoutStack } from "@/components/ui/app-layout"
 import { Carousel, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
 import { addSeconds, formatDistanceToNow, subDays } from "date-fns"
 import React from "react"
 
 export function RecentReleases() {
+    const origin = React.useContext(DiscoverOriginContext)
 
     const { data, isLoading } = useAnilistListRecentAiringAnime({
         page: 1,
@@ -17,7 +19,7 @@ export function RecentReleases() {
 
     const aired = data?.Page?.airingSchedules?.filter(item => item?.media?.isAdult === false
         && item?.media?.type === "ANIME"
-        && item?.media?.countryOfOrigin === "JP"
+        && matchesDiscoverOrigin(origin ?? "JP", item.media.countryOfOrigin)
         && item?.media?.format !== "TV_SHORT",
     ).filter(Boolean)
 
@@ -44,6 +46,7 @@ export function RecentReleases() {
                                 key={item.id}
                                 media={item?.media!}
                                 showLibraryBadge
+                                showDonghuaBadge={origin !== undefined}
                                 containerClassName="basis-[200px] md:basis-[250px] mx-2 mt-8 mb-0"
                                 hideReleasingBadge
                                 showTrailer

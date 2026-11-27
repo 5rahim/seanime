@@ -1,6 +1,7 @@
 import { useAnilistListMissedSequels } from "@/api/hooks/anilist.hooks"
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components/media-entry-card-skeleton"
+import { DiscoverOriginContext, matchesDiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import { PageWrapper } from "@/components/shared/page-wrapper"
 import { Carousel, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
 import { useInView } from "motion/react"
@@ -11,10 +12,12 @@ export function DiscoverMissedSequelsSection({ title = "You Might Have Missed" }
     const ref = React.useRef(null)
     const isInView = useInView(ref, { once: true })
     const { data, isLoading } = useAnilistListMissedSequels(isInView)
+    const origin = React.useContext(DiscoverOriginContext)
+    const titles = data?.filter(media => matchesDiscoverOrigin(origin, media.countryOfOrigin))
 
     if (!isInView && !data) return <div ref={ref} />
 
-    if (!data?.length) return null
+    if (!titles?.length) return null
 
     return (
         <PageWrapper className="space-y-2 z-[5] relative" data-discover-missed-sequels-container>
@@ -31,12 +34,13 @@ export function DiscoverMissedSequelsSection({ title = "You Might Have Missed" }
                 {/*<CarouselMasks />*/}
                 <CarouselDotButtons />
                 <CarouselContent className="px-6" ref={ref}>
-                    {!isLoading ? data?.filter(Boolean).map(media => {
+                    {!isLoading ? titles.map(media => {
                         return (
                             <MediaEntryCard
                                 key={media.id}
                                 media={media}
                                 showLibraryBadge
+                                showDonghuaBadge={origin !== undefined}
                                 containerClassName="basis-[200px] md:basis-[250px] mx-2 mt-8 mb-0"
                                 showTrailer
                                 type="anime"
