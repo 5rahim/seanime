@@ -10,14 +10,13 @@ import { DiscoverTrending } from "@/app/(main)/discover/_containers/discover-tre
 import { DiscoverTrendingCountry } from "@/app/(main)/discover/_containers/discover-trending-country"
 import { DiscoverTrendingMovies } from "@/app/(main)/discover/_containers/discover-trending-movies"
 import { DiscoverUpcoming } from "@/app/(main)/discover/_containers/discover-upcoming"
-import { __discord_pageTypeAtom, discoverOriginAtom, DiscoverPageType } from "@/app/(main)/discover/_lib/discover.atoms"
+import { __discord_pageTypeAtom, discoverOriginAtom } from "@/app/(main)/discover/_lib/discover.atoms"
 import { DISCOVER_ORIGINS, DiscoverOrigin, DiscoverOriginContext } from "@/app/(main)/discover/_lib/discover-origin"
 import { RecentReleases } from "@/app/(main)/schedule/_containers/recent-releases"
 import { PageWrapper } from "@/components/shared/page-wrapper"
 import { StaticTabs } from "@/components/ui/tabs"
 import { Select } from "@/components/ui/select"
 import { cn } from "@/components/ui/core/styling"
-import { useRouter } from "@/lib/navigation"
 import { Route } from "@/routes/_main/discover"
 import { useAtom, useSetAtom } from "jotai/react"
 import { AnimatePresence, motion } from "motion/react"
@@ -27,7 +26,6 @@ import React from "react"
 export default function Page() {
 
     const serverStatus = useServerStatus()
-    const router = useRouter()
     const setPageType = useSetAtom(__discord_pageTypeAtom)
     const { type: searchType = "anime" } = Route.useSearch()
     const [origin, setOrigin] = useAtom(discoverOriginAtom)
@@ -36,8 +34,6 @@ export default function Page() {
     React.useEffect(() => {
         setPageType(isCatalog ? "anime" : searchType)
     }, [isCatalog, searchType, setPageType])
-
-    const openTab = (type: DiscoverPageType) => router.push(`/discover?type=${type}`)
 
     return (
         <DiscoverOriginContext.Provider value={searchType === "anime" ? origin : undefined}>
@@ -60,14 +56,14 @@ export default function Page() {
                             triggerClass="px-2.5 sm:px-4 py-2 h-full rounded-full border-transparent"
                             pillClass="rounded-full border-transparent"
                             items={[
-                                { name: "Anime", isCurrent: searchType === "anime", onClick: () => openTab("anime") },
-                                { name: "Donghua", isCurrent: searchType === "donghua", onClick: () => openTab("donghua") },
-                                { name: "Studios", isCurrent: searchType === "studios", onClick: () => openTab("studios") },
-                                { name: "Schedule", isCurrent: searchType === "schedule", onClick: () => openTab("schedule") },
+                                { name: "Anime", isCurrent: searchType === "anime", href: "/discover?type=anime" },
+                                { name: "Donghua", isCurrent: searchType === "donghua", href: "/discover?type=donghua" },
+                                { name: "Studios", isCurrent: searchType === "studios", href: "/discover?type=studios" },
+                                { name: "Schedule", isCurrent: searchType === "schedule", href: "/discover?type=schedule" },
                                 ...(serverStatus?.settings?.library?.enableManga ? [{
                                     name: "Manga",
                                     isCurrent: searchType === "manga",
-                                    onClick: () => openTab("manga"),
+                                    href: "/discover?type=manga",
                                 }] : []),
                             ]}
                         />
