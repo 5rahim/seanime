@@ -238,6 +238,7 @@ query ListAnime(
   $isAdult: Boolean
   $countryOfOrigin: CountryCode
   $countryOfOrigin_not_in: [CountryCode]
+  $ids: [Int]
 ) {
   Page(page: $page, perPage: $perPage) {
     pageInfo {
@@ -255,6 +256,7 @@ query ListAnime(
       isAdult: $isAdult
       countryOfOrigin: $countryOfOrigin
       countryOfOrigin_not_in: $countryOfOrigin_not_in
+      id_in: $ids
       format: $format
       genre_in: $genres
       tag_in: $tags

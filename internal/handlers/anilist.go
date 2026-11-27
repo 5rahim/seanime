@@ -316,6 +316,8 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		IsAdult              *bool                  `json:"isAdult,omitempty"`
 		CountryOfOrigin      *string                `json:"countryOfOrigin,omitempty"`
 		CountryOfOriginNotIn []string               `json:"countryOfOriginNotIn,omitempty"`
+		StudioID             *int                   `json:"studioId,omitempty"`
+		MainStudioOnly       bool                   `json:"mainStudioOnly,omitempty"`
 	}
 
 	p := new(body)
@@ -351,14 +353,31 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		p.CountryOfOrigin,
 		p.CountryOfOriginNotIn,
 	)
+	if p.StudioID != nil {
+		if *p.StudioID < 1 {
+			return h.RespondWithError(c, echo.NewHTTPError(400, "studio ID must be positive"))
+		}
+		cacheKey += fmt.Sprintf("_studio=%d_main=%t", *p.StudioID, p.MainStudioOnly)
+	}
 
 	cached, ok := anilistListAnimeCache.Get(cacheKey)
 	if ok {
 		return h.RespondWithData(c, cached)
 	}
 
+	client := h.App.AnilistPlatformRef.Get().GetAnilistClient()
+	token := h.App.GetUserAnilistToken()
+	var ids []int
+	if p.StudioID != nil {
+		var err error
+		ids, err = anilist.StudioMediaIDs(c.Request().Context(), client, *p.StudioID, p.MainStudioOnly, h.App.Logger, token)
+		if err != nil {
+			return h.RespondWithError(c, err)
+		}
+	}
+
 	ret, err := anilist.ListAnimeM(
-		h.App.AnilistPlatformRef.Get().GetAnilistClient(),
+		client,
 		p.Page,
 		p.Search,
 		p.PerPage,
@@ -373,8 +392,9 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		isAdult,
 		p.CountryOfOrigin,
 		p.CountryOfOriginNotIn,
+		ids,
 		h.App.Logger,
-		h.App.GetUserAnilistToken(),
+		token,
 	)
 	if err != nil {
 		return h.RespondWithError(c, err)

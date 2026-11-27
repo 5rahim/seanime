@@ -49,6 +49,9 @@ export default function Page() {
                 minScore: null,
                 isAdult: false,
                 countryOfOrigin: null,
+                animeOrigin: "all",
+                studio: null,
+                mainStudioOnly: false,
                 type: (formatUrlParam as AL_MediaFormat) === "MANGA" ? "manga" : (typeUrlParam as "anime" | "manga") || "anime",
             })
         }

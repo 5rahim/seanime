@@ -1,4 +1,5 @@
-import { AL_MediaFormat, AL_MediaSeason, AL_MediaSort, AL_MediaStatus } from "@/api/generated/types"
+import { AL_MediaFormat, AL_MediaSeason, AL_MediaSort, AL_MediaStatus, AL_StudioSearch_Page_Studios } from "@/api/generated/types"
+import type { DiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import { atomWithImmer } from "jotai-immer"
 
 type Params = {
@@ -14,6 +15,9 @@ type Params = {
     minScore: string | null
     isAdult: boolean
     countryOfOrigin: string | null
+    animeOrigin: DiscoverOrigin
+    studio: AL_StudioSearch_Page_Studios | null
+    mainStudioOnly: boolean
     type: "anime" | "manga"
 }
 
@@ -30,6 +34,9 @@ export const __advancedSearch_paramsAtom = atomWithImmer<Params>({
     minScore: null,
     isAdult: false,
     countryOfOrigin: null,
+    animeOrigin: "all",
+    studio: null,
+    mainStudioOnly: false,
     type: "anime",
 })
 

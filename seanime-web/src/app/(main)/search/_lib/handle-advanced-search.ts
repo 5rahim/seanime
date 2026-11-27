@@ -2,6 +2,7 @@ import { buildSeaQuery } from "@/api/client/requests"
 import { API_ENDPOINTS } from "@/api/generated/endpoints"
 import { AL_ListAnime, AL_ListManga } from "@/api/generated/types"
 import { serverAuthTokenAtom } from "@/app/(main)/_atoms/server-status.atoms"
+import { animeOriginVariables } from "@/app/(main)/discover/_lib/discover-origin"
 import { __advancedSearch_getValue, __advancedSearch_paramsAtom } from "@/app/(main)/search/_lib/advanced-search.atoms"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useAtomValue } from "jotai/react"
@@ -12,7 +13,7 @@ export function useAnilistAdvancedSearch() {
     const params = useAtomValue(__advancedSearch_paramsAtom)
     const password = useAtomValue(serverAuthTokenAtom)
 
-    const { isLoading: isLoading1, data: data1, fetchNextPage: fetchNextPage1, hasNextPage: hasNextPage1 } = useInfiniteQuery({
+    const { isLoading: isLoading1, data: data1, error: animeError, refetch: retryAnime, fetchNextPage: fetchNextPage1, hasNextPage: hasNextPage1 } = useInfiniteQuery({
         queryKey: ["advanced-search-anime", params],
         initialPageParam: 1,
         queryFn: async ({ pageParam }) => {
@@ -33,6 +34,9 @@ export function useAnilistAdvancedSearch() {
                 status: params.sorting?.includes("START_DATE_DESC") ? (__advancedSearch_getValue(params.status)
                     ?.filter((n: string) => n !== "NOT_YET_RELEASED") || ["FINISHED", "RELEASING"]) : __advancedSearch_getValue(params.status),
                 isAdult: params.isAdult,
+                ...animeOriginVariables(params.animeOrigin),
+                studioId: params.studio?.id,
+                mainStudioOnly: params.studio ? params.mainStudioOnly : undefined,
             }
 
             return buildSeaQuery<AL_ListAnime>({
@@ -53,7 +57,7 @@ export function useAnilistAdvancedSearch() {
         refetchOnMount: true,
     })
 
-    const { isLoading: isLoading2, data: data2, fetchNextPage: fetchNextPage2, hasNextPage: hasNextPage2 } = useInfiniteQuery({
+    const { isLoading: isLoading2, data: data2, error: mangaError, refetch: retryManga, fetchNextPage: fetchNextPage2, hasNextPage: hasNextPage2 } = useInfiniteQuery({
         queryKey: ["advanced-search-manga", params],
         initialPageParam: 1,
         queryFn: async ({ pageParam }) => {
@@ -105,6 +109,8 @@ export function useAnilistAdvancedSearch() {
         data,
         fetchNextPage,
         hasNextPage,
+        error: params.type === "anime" ? animeError : mangaError,
+        retry: params.type === "anime" ? retryAnime : retryManga,
         type: params.type,
     }
 }

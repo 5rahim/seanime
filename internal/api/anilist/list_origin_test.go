@@ -35,7 +35,7 @@ func TestListAnimeOriginFilters(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &animeOriginTestClient{}
 			_, err := ListAnimeM(client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-				tc.country, tc.excludes, nil, "")
+				tc.country, tc.excludes, nil, nil, "")
 			require.NoError(t, err)
 			var request struct {
 				Query     string
@@ -51,4 +51,31 @@ func TestListAnimeOriginFilters(t *testing.T) {
 			keys[key] = tc.name
 		})
 	}
+}
+
+func TestListAnimeStudioIntersection(t *testing.T) {
+	client := &animeOriginTestClient{}
+	search := func(ids []int) *ListAnime {
+		list, err := ListAnimeM(client, new(2), new("Jujutsu Kaisen"), new(5), nil, nil, nil, nil,
+			nil, nil, nil, nil, new(false), new("JP"), nil, ids, nil, "")
+		require.NoError(t, err)
+		return list
+	}
+
+	empty := search([]int{})
+	require.Empty(t, empty.Page.Media)
+	require.False(t, *empty.Page.PageInfo.HasNextPage)
+	require.Empty(t, client.request, "a studio with no credits must not trigger an unrestricted search")
+
+	search([]int{113415, 131573})
+	var request struct {
+		Query     string
+		Variables map[string]any
+	}
+	require.NoError(t, json.Unmarshal(client.request, &request))
+	require.Contains(t, strings.ReplaceAll(request.Query, " ", ""), "id_in:$ids")
+	require.Equal(t, []any{float64(113415), float64(131573)}, request.Variables["ids"])
+	require.Equal(t, "JP", request.Variables["countryOfOrigin"])
+	require.Equal(t, "Jujutsu Kaisen", request.Variables["search"])
+	require.Equal(t, float64(2), request.Variables["page"])
 }

@@ -132,6 +132,8 @@ export type AnilistListAnime_Variables = {
     isAdult?: boolean
     countryOfOrigin?: string
     countryOfOriginNotIn?: Array<string>
+    studioId?: number
+    mainStudioOnly?: boolean
 }
 
 /**

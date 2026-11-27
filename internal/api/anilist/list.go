@@ -146,6 +146,7 @@ func ListAnimeM(
 	IsAdult *bool,
 	CountryOfOrigin *string,
 	CountryOfOriginNotIn []string,
+	mediaIDs []int,
 	logger *zerolog.Logger,
 	token string,
 ) (*ListAnime, error) {
@@ -192,6 +193,15 @@ func ListAnimeM(
 	}
 	if len(CountryOfOriginNotIn) != 0 {
 		variables["countryOfOrigin_not_in"] = CountryOfOriginNotIn
+	}
+	if mediaIDs != nil {
+		if len(mediaIDs) == 0 {
+			return &ListAnime{Page: &ListAnime_Page{
+				Media:    []*BaseAnime{},
+				PageInfo: &ListAnime_Page_PageInfo{CurrentPage: Page, PerPage: PerPage, Total: new(0), HasNextPage: new(false)},
+			}}, nil
+		}
+		variables["ids"] = mediaIDs
 	}
 	requestBody, err := json.Marshal(map[string]interface{}{
 		"query":     ListAnimeDocument,

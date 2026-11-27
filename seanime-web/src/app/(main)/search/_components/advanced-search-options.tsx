@@ -1,4 +1,6 @@
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
+import { useAnilistStudioSearch } from "@/api/hooks/anilist.hooks"
+import { DISCOVER_ORIGINS, DiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import {
     ADVANCED_SEARCH_COUNTRIES_MANGA,
     ADVANCED_SEARCH_FORMATS,
@@ -45,7 +47,9 @@ export function AdvancedSearchOptions() {
             (params.tags === null || !params.tags.length) &&
             (params.status === null || !params.status.length) &&
             params.format === null && params.season === null && params.year === null && params.isAdult === false && params.minScore === null &&
-            (params.countryOfOrigin === null || params.type === "anime"))
+            (params.type === "anime"
+                ? (!params.studio && (params.animeOrigin ?? "all") === "all")
+                : !params.countryOfOrigin))
     }, [params])
 
     return (
@@ -78,6 +82,14 @@ export function AdvancedSearchOptions() {
                 data-advanced-search-options-content
                 className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-1 gap-4 lg:gap-3 items-end xl:items-start"
             >
+                {params.type === "anime" && <>
+                    <Select
+                        name="Origin" label="Origin" className="w-full"
+                        options={[...DISCOVER_ORIGINS]} value={params.animeOrigin ?? "all"}
+                        onValueChange={value => setParams(draft => { draft.animeOrigin = value as DiscoverOrigin })}
+                    />
+                    <StudioFilter />
+                </>}
                 <Combobox
                     multiple
                     leftAddon={<TbSwords className={cn((params.genre !== null && !!params.genre.length) && "text-indigo-300 font-bold text-xl")} />}
@@ -206,6 +218,7 @@ export function AdvancedSearchOptions() {
                     fieldLabelClass="hidden"
                 />}
                 <IconButton
+                    aria-label="Clear filters"
                     icon={<BiTrash />} intent={highlightTrash ? "alert" : "gray-subtle"} className="flex-none" onClick={() => {
                     setParams(prev => ({
                         ...prev,
@@ -220,6 +233,9 @@ export function AdvancedSearchOptions() {
                         year: null,
                         minScore: null,
                         countryOfOrigin: null,
+                        animeOrigin: "all",
+                        studio: null,
+                        mainStudioOnly: false,
                         // isAdult: false,
                     }))
                 }}
@@ -229,6 +245,41 @@ export function AdvancedSearchOptions() {
 
         </AppLayoutStack>
     )
+}
+
+function StudioFilter() {
+    const [params, setParams] = useAtom(__advancedSearch_paramsAtom)
+    const [text, setText] = useState("")
+    const search = useDebounce(text.trim(), 350)
+    const ready = search.length >= 2 && search.length <= 100 && search === text.trim()
+    const query = useAnilistStudioSearch({ search }, ready)
+    const matches = ready ? (query.data?.Page?.studios ?? []).filter(Boolean) : []
+    const choices = params.studio && !matches.some(s => s.id === params.studio?.id) ? [params.studio, ...matches] : matches
+
+    return <div className="w-full space-y-2">
+        <Combobox
+            label="Studio" aria-label="Studio" placeholder="Search studios"
+            options={choices.map(s => ({ value: String(s.id), textValue: s.name, label: s.name }))}
+            value={params.studio ? [String(params.studio.id)] : []}
+            onTextChange={setText}
+            onValueChange={ids => {
+                const studio = choices.find(s => String(s.id) === ids[0]) ?? null
+                setParams(draft => {
+                    draft.studio = studio
+                    draft.mainStudioOnly = studio?.isAnimationStudio ?? false
+                })
+                setText("")
+            }}
+            emptyMessage={text.trim().length < 2 ? "Enter at least two characters"
+                : query.isError ? "Studio search failed"
+                : !ready || query.isLoading ? "Searching…" : "No matching studios"}
+        />
+        {params.studio && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={params.mainStudioOnly}
+                onChange={e => setParams(draft => { draft.mainStudioOnly = e.target.checked })} />
+            Main studio credits only
+        </label>}
+    </div>
 }
 
 function TitleInput() {

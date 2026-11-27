@@ -152,6 +152,7 @@ func TestListAnime(t *testing.T) {
 				tt.IsAdult,
 				tt.CountryOfOrigin,
 				nil,
+				nil,
 				util.NewLogger(),
 				"",
 			)

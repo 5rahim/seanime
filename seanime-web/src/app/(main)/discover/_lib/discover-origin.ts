@@ -12,7 +12,10 @@ export type DiscoverOrigin = typeof DISCOVER_ORIGINS[number]["value"]
 export const DiscoverOriginContext = createContext<DiscoverOrigin | undefined>(undefined)
 
 export function useDiscoverOriginVariables() {
-    const origin = useContext(DiscoverOriginContext)
+    return animeOriginVariables(useContext(DiscoverOriginContext))
+}
+
+export function animeOriginVariables(origin: DiscoverOrigin | undefined) {
     if (origin === "exclude-cn") return { countryOfOriginNotIn: ["CN"] }
     if (origin === "JP" || origin === "CN") return { countryOfOrigin: origin }
     return {}

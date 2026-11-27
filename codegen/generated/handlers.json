@@ -482,6 +482,24 @@
           "typescriptType": "Array\u003cstring\u003e",
           "required": false,
           "descriptions": []
+        },
+        {
+          "name": "StudioID",
+          "jsonName": "studioId",
+          "goType": "int",
+          "usedStructType": "",
+          "typescriptType": "number",
+          "required": false,
+          "descriptions": []
+        },
+        {
+          "name": "MainStudioOnly",
+          "jsonName": "mainStudioOnly",
+          "goType": "bool",
+          "usedStructType": "",
+          "typescriptType": "boolean",
+          "required": false,
+          "descriptions": []
         }
       ],
       "returns": "anilist.ListAnime",
