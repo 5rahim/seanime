@@ -132,6 +132,7 @@ export type AnilistListAnime_Variables = {
     isAdult?: boolean
     countryOfOrigin?: string
     countryOfOriginNotIn?: Array<string>
+    formats?: Array<AL_MediaFormat>
     studioId?: number
     mainStudioOnly?: boolean
 }

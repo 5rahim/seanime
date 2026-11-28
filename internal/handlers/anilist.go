@@ -316,6 +316,7 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		IsAdult              *bool                  `json:"isAdult,omitempty"`
 		CountryOfOrigin      *string                `json:"countryOfOrigin,omitempty"`
 		CountryOfOriginNotIn []string               `json:"countryOfOriginNotIn,omitempty"`
+		Formats              []anilist.MediaFormat  `json:"formats,omitempty"`
 		StudioID             *int                   `json:"studioId,omitempty"`
 		MainStudioOnly       bool                   `json:"mainStudioOnly,omitempty"`
 	}
@@ -353,6 +354,9 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		p.CountryOfOrigin,
 		p.CountryOfOriginNotIn,
 	)
+	if len(p.Formats) > 0 {
+		cacheKey += fmt.Sprintf("_formats=%q", p.Formats)
+	}
 	if p.StudioID != nil {
 		if *p.StudioID < 1 {
 			return h.RespondWithError(c, echo.NewHTTPError(400, "studio ID must be positive"))
@@ -395,6 +399,7 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		ids,
 		h.App.Logger,
 		token,
+		p.Formats...,
 	)
 	if err != nil {
 		return h.RespondWithError(c, err)

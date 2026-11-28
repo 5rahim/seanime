@@ -1,4 +1,4 @@
-import { AL_MediaFormat, AL_MediaSeason, AL_MediaSort, AL_MediaStatus, AL_StudioSearch_Page_Studios } from "@/api/generated/types"
+import { AL_MediaSeason, AL_MediaSort, AL_MediaStatus, AL_StudioSearch_Page_Studios } from "@/api/generated/types"
 import type { DiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import { atomWithImmer } from "jotai-immer"
 
@@ -9,7 +9,8 @@ type Params = {
     genre: string[] | null
     tags: string[] | null
     status: AL_MediaStatus[] | null
-    format: AL_MediaFormat | null
+    // Search Filter+ stores this field as a string, including saved single-format searches.
+    format: string | null
     season: AL_MediaSeason | null
     year: string | null
     minScore: string | null

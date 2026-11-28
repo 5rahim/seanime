@@ -4,6 +4,7 @@ import { AL_ListAnime, AL_ListManga } from "@/api/generated/types"
 import { serverAuthTokenAtom } from "@/app/(main)/_atoms/server-status.atoms"
 import { animeOriginVariables } from "@/app/(main)/discover/_lib/discover-origin"
 import { __advancedSearch_getValue, __advancedSearch_paramsAtom } from "@/app/(main)/search/_lib/advanced-search.atoms"
+import { selectedAnimeFormats } from "@/app/(main)/search/_lib/advanced-search-constants"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useAtomValue } from "jotai/react"
 import React from "react"
@@ -20,7 +21,7 @@ export function useAnilistAdvancedSearch() {
             const variables = {
                 page: pageParam,
                 perPage: 48,
-                format: __advancedSearch_getValue(params.format)?.toUpperCase(),
+                formats: selectedAnimeFormats(params.format),
                 search: (params.title === null || params.title === "") ? undefined : params.title,
                 genres: __advancedSearch_getValue(params.genre),
                 tags: __advancedSearch_getValue(params.tags),

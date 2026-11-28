@@ -239,6 +239,7 @@ query ListAnime(
   $countryOfOrigin: CountryCode
   $countryOfOrigin_not_in: [CountryCode]
   $ids: [Int]
+  $formats: [MediaFormat]
 ) {
   Page(page: $page, perPage: $perPage) {
     pageInfo {
@@ -257,6 +258,7 @@ query ListAnime(
       countryOfOrigin: $countryOfOrigin
       countryOfOrigin_not_in: $countryOfOrigin_not_in
       id_in: $ids
+      format_in: $formats
       format: $format
       genre_in: $genres
       tag_in: $tags

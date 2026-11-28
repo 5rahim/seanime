@@ -149,6 +149,7 @@ func ListAnimeM(
 	mediaIDs []int,
 	logger *zerolog.Logger,
 	token string,
+	formats ...MediaFormat,
 ) (*ListAnime, error) {
 
 	variables := map[string]interface{}{}
@@ -193,6 +194,9 @@ func ListAnimeM(
 	}
 	if len(CountryOfOriginNotIn) != 0 {
 		variables["countryOfOrigin_not_in"] = CountryOfOriginNotIn
+	}
+	if len(formats) > 0 {
+		variables["formats"] = formats
 	}
 	if mediaIDs != nil {
 		if len(mediaIDs) == 0 {

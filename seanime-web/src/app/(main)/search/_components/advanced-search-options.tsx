@@ -4,6 +4,7 @@ import { DISCOVER_ORIGINS, DiscoverOrigin } from "@/app/(main)/discover/_lib/dis
 import {
     ADVANCED_SEARCH_COUNTRIES_MANGA,
     ADVANCED_SEARCH_FORMATS,
+    selectedAnimeFormats,
     ADVANCED_SEARCH_FORMATS_MANGA,
     ADVANCED_SEARCH_MEDIA_GENRES,
     ADVANCED_SEARCH_MEDIA_TAGS,
@@ -61,6 +62,7 @@ export function AdvancedSearchOptions() {
                     options={ADVANCED_SEARCH_TYPE}
                     value={params.type}
                     onValueChange={v => setParams(draft => {
+                        if (draft.type !== v) draft.format = null
                         draft.type = v as "anime" | "manga"
                         return
                     })}
@@ -124,14 +126,17 @@ export function AdvancedSearchOptions() {
                     fieldLabelClass="hidden"
                     data-advanced-search-options-tags
                 />
-                {params.type === "anime" && <Select
-                    leftAddon={<MdPersonalVideo className={cn((params.format !== null && !!params.format) && "text-indigo-300 font-bold text-xl")} />}
-                    label="Format" placeholder="All formats" className="w-full"
-                    options={ADVANCED_SEARCH_FORMATS}
-                    value={params.format || ""}
-                    onValueChange={v => setParams(draft => {
-                        draft.format = v as any
-                        return
+                {params.type === "anime" && <Combobox
+                    multiple
+                    leftAddon={<MdPersonalVideo className={cn(params.format && "text-indigo-300 font-bold text-xl")} />}
+                    label="Format" aria-label="Format" placeholder="All formats" className="w-full"
+                    options={[{ value: "all", label: "All formats" }, ...ADVANCED_SEARCH_FORMATS].map(option => ({
+                        ...option, textValue: option.label,
+                    }))}
+                    emptyMessage="No matching formats"
+                    value={selectedAnimeFormats(params.format)}
+                    onValueChange={values => setParams(draft => {
+                        draft.format = values.includes("all") ? null : selectedAnimeFormats(values.join(",")).join(",") || null
                     })}
                     fieldLabelClass="hidden"
                 />}

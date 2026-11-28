@@ -37,6 +37,11 @@ export const ADVANCED_SEARCH_FORMATS: { value: AL_MediaFormat, label: string }[]
     { value: "SPECIAL", label: "Special" },
 ]
 
+export function selectedAnimeFormats(format: string | null) {
+    const selected = format?.toUpperCase().split(",") ?? []
+    return ADVANCED_SEARCH_FORMATS.map(option => option.value).filter(value => selected.includes(value))
+}
+
 export const ADVANCED_SEARCH_FORMATS_MANGA: { value: AL_MediaFormat, label: string }[] = [
     { value: "MANGA", label: "Manga" },
     { value: "ONE_SHOT", label: "One Shot" },

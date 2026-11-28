@@ -484,6 +484,15 @@
           "descriptions": []
         },
         {
+          "name": "Formats",
+          "jsonName": "formats",
+          "goType": "[]anilist.MediaFormat",
+          "usedStructType": "anilist.MediaFormat",
+          "typescriptType": "Array\u003cAL_MediaFormat\u003e",
+          "required": false,
+          "descriptions": []
+        },
+        {
           "name": "StudioID",
           "jsonName": "studioId",
           "goType": "int",

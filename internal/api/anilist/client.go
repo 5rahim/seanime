@@ -270,7 +270,7 @@ func (ac *AnilistClientImpl) ListAnime(ctx context.Context, page *int, search *s
 		}
 		return FromListAnimeAll(ret), nil
 	}
-	return ac.Client.ListAnime(ctx, page, search, perPage, sort, status, genres, tags, averageScoreGreater, season, seasonYear, format, isAdult, nil, nil, nil, interceptors...)
+	return ac.Client.ListAnime(ctx, page, search, perPage, sort, status, genres, tags, averageScoreGreater, season, seasonYear, format, isAdult, nil, nil, nil, nil, interceptors...)
 }
 
 func (ac *AnilistClientImpl) ListRecentAnime(ctx context.Context, page *int, perPage *int, airingAtGreater *int, airingAtLesser *int, notYetAired *bool, interceptors ...clientv2.RequestInterceptor) (*ListRecentAnime, error) {
