@@ -13,6 +13,7 @@ import (
 	"seanime/internal/util"
 	"seanime/internal/util/limiter"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -25,8 +26,7 @@ type (
 		username               mo.Option[string]
 		anilistClient          anilist.AnilistClient
 		useFixtureCollections  bool
-		animeCollection        mo.Option[*anilist.AnimeCollection]
-		rawAnimeCollection     mo.Option[*anilist.AnimeCollection]
+		animeCollections       atomic.Pointer[animeCollectionSnapshot]
 		mangaCollection        mo.Option[*anilist.MangaCollection]
 		rawMangaCollection     mo.Option[*anilist.MangaCollection]
 		isOffline              bool
@@ -34,6 +34,11 @@ type (
 		helper                 *shared_platform.PlatformHelper
 		db                     *db.Database
 		extensionBankRef       *util.Ref[*extension.UnifiedBank]
+	}
+
+	animeCollectionSnapshot struct {
+		filtered *anilist.AnimeCollection
+		raw      *anilist.AnimeCollection
 	}
 )
 
@@ -45,8 +50,6 @@ func NewAnilistPlatform(anilistClientRef *util.Ref[anilist.AnilistClient], exten
 		logger:                logger,
 		username:              mo.None[string](),
 		useFixtureCollections: useFixtureCollections,
-		animeCollection:       mo.None[*anilist.AnimeCollection](),
-		rawAnimeCollection:    mo.None[*anilist.AnimeCollection](),
 		mangaCollection:       mo.None[*anilist.MangaCollection](),
 		rawMangaCollection:    mo.None[*anilist.MangaCollection](),
 		extensionBankRef:      extensionBankRef,
@@ -127,8 +130,8 @@ func (ap *AnilistPlatform) UpdateEntryProgress(ctx context.Context, mediaID int,
 
 		// Check if the anime is in the repeating list
 		// If it is, set the status to repeating
-		if ap.rawAnimeCollection.IsPresent() {
-			for _, list := range ap.rawAnimeCollection.MustGet().MediaListCollection.Lists {
+		if cached := ap.animeCollections.Load(); cached != nil {
+			for _, list := range cached.raw.GetMediaListCollection().GetLists() {
 				if list.Status != nil && *list.Status == anilist.MediaListStatusRepeating {
 					if list.Entries != nil {
 						for _, entry := range list.Entries {
@@ -346,9 +349,9 @@ func (ap *AnilistPlatform) GetMangaDetails(ctx context.Context, mediaID int) (*a
 }
 
 func (ap *AnilistPlatform) GetAnimeCollection(ctx context.Context, bypassCache bool) (*anilist.AnimeCollection, error) {
-	if !bypassCache && ap.animeCollection.IsPresent() {
+	if cached := ap.animeCollections.Load(); !bypassCache && cached != nil {
 		event := new(platform.GetCachedAnimeCollectionEvent)
-		event.AnimeCollection = ap.animeCollection.MustGet()
+		event.AnimeCollection = cached.filtered
 		err := hook.GlobalHookManager.OnGetCachedAnimeCollection().Trigger(event)
 		if err != nil {
 			return nil, err
@@ -360,13 +363,13 @@ func (ap *AnilistPlatform) GetAnimeCollection(ctx context.Context, bypassCache b
 		return nil, nil
 	}
 
-	err := ap.refreshAnimeCollection(ctx)
+	snapshot, err := ap.refreshAnimeCollection(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	event := new(platform.GetAnimeCollectionEvent)
-	event.AnimeCollection = ap.animeCollection.MustGet()
+	event.AnimeCollection = snapshot.filtered
 
 	err = hook.GlobalHookManager.OnGetAnimeCollection().Trigger(event)
 	if err != nil {
@@ -377,9 +380,9 @@ func (ap *AnilistPlatform) GetAnimeCollection(ctx context.Context, bypassCache b
 }
 
 func (ap *AnilistPlatform) GetRawAnimeCollection(ctx context.Context, bypassCache bool) (*anilist.AnimeCollection, error) {
-	if !bypassCache && ap.rawAnimeCollection.IsPresent() {
+	if cached := ap.animeCollections.Load(); !bypassCache && cached != nil {
 		event := new(platform.GetCachedRawAnimeCollectionEvent)
-		event.AnimeCollection = ap.rawAnimeCollection.MustGet()
+		event.AnimeCollection = cached.raw
 		err := hook.GlobalHookManager.OnGetCachedRawAnimeCollection().Trigger(event)
 		if err != nil {
 			return nil, err
@@ -391,13 +394,13 @@ func (ap *AnilistPlatform) GetRawAnimeCollection(ctx context.Context, bypassCach
 		return nil, nil
 	}
 
-	err := ap.refreshAnimeCollection(ctx)
+	snapshot, err := ap.refreshAnimeCollection(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	event := new(platform.GetRawAnimeCollectionEvent)
-	event.AnimeCollection = ap.rawAnimeCollection.MustGet()
+	event.AnimeCollection = snapshot.raw
 
 	err = hook.GlobalHookManager.OnGetRawAnimeCollection().Trigger(event)
 	if err != nil {
@@ -412,13 +415,13 @@ func (ap *AnilistPlatform) RefreshAnimeCollection(ctx context.Context) (*anilist
 		return nil, nil
 	}
 
-	err := ap.refreshAnimeCollection(ctx)
+	snapshot, err := ap.refreshAnimeCollection(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	event := new(platform.GetAnimeCollectionEvent)
-	event.AnimeCollection = ap.animeCollection.MustGet()
+	event.AnimeCollection = snapshot.filtered
 
 	err = hook.GlobalHookManager.OnGetAnimeCollection().Trigger(event)
 	if err != nil {
@@ -426,7 +429,7 @@ func (ap *AnilistPlatform) RefreshAnimeCollection(ctx context.Context) (*anilist
 	}
 
 	event2 := new(platform.GetRawAnimeCollectionEvent)
-	event2.AnimeCollection = ap.rawAnimeCollection.MustGet()
+	event2.AnimeCollection = snapshot.raw
 
 	err = hook.GlobalHookManager.OnGetRawAnimeCollection().Trigger(event2)
 	if err != nil {
@@ -436,35 +439,31 @@ func (ap *AnilistPlatform) RefreshAnimeCollection(ctx context.Context) (*anilist
 	return event.AnimeCollection, nil
 }
 
-func (ap *AnilistPlatform) refreshAnimeCollection(ctx context.Context) error {
+func (ap *AnilistPlatform) refreshAnimeCollection(ctx context.Context) (*animeCollectionSnapshot, error) {
 	userName, ok := ap.getUsername()
 	if !ok {
-		return errors.New("anilist: Username is not set")
+		return nil, errors.New("anilist: Username is not set")
 	}
 
-	// Else, get the collection from Anilist
 	collection, err := ap.anilistClient.AnimeCollection(ctx, userName)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if collection == nil || collection.MediaListCollection == nil {
+		return nil, errors.New("anilist: Missing anime list collection")
 	}
 
-	// Merge the custom entries into the collection
-	ap.helper.MergeCustomSourceAnimeEntries(collection)
+	raw := collection.WithoutMissingMedia()
+	ap.helper.MergeCustomSourceAnimeEntries(raw)
 
-	// Save the raw collection to App (retains the lists with no status)
-	ap.rawAnimeCollection = mo.Some(new(*collection))
-	ap.rawAnimeCollection.MustGet().MediaListCollection = new(*collection.MediaListCollection)
-	listsCopy := make([]*anilist.AnimeCollection_MediaListCollection_Lists, len(collection.MediaListCollection.Lists))
-	copy(listsCopy, collection.MediaListCollection.Lists)
-	ap.rawAnimeCollection.MustGet().MediaListCollection.Lists = listsCopy
+	filtered := *raw
+	filteredLists := *raw.MediaListCollection
+	filteredLists.Lists = ap.helper.FilterOutCustomAnimeLists(filteredLists.Lists)
+	filtered.MediaListCollection = &filteredLists
 
-	// Remove lists with no status (custom lists)
-	collection.MediaListCollection.Lists = ap.helper.FilterOutCustomAnimeLists(collection.MediaListCollection.Lists)
-
-	// Save the collection to App
-	ap.animeCollection = mo.Some(collection)
-
-	return nil
+	snapshot := &animeCollectionSnapshot{filtered: &filtered, raw: raw}
+	ap.animeCollections.Store(snapshot)
+	return snapshot, nil
 }
 
 func (ap *AnilistPlatform) GetAnimeCollectionWithRelations(ctx context.Context) (*anilist.AnimeCollectionWithRelations, error) {

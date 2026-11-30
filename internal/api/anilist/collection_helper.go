@@ -24,10 +24,13 @@ func (ac *AnimeCollection) GetListEntryFromAnimeId(id int) (*AnimeListEntry, boo
 
 	var entry *AnimeCollection_MediaListCollection_Lists_Entries
 	for _, l := range ac.MediaListCollection.Lists {
-		if l.Entries == nil || len(l.Entries) == 0 {
+		if l == nil {
 			continue
 		}
 		for _, e := range l.Entries {
+			if e == nil || e.Media == nil {
+				continue
+			}
 			if e.Media.ID == id {
 				entry = e
 				break
@@ -42,17 +45,20 @@ func (ac *AnimeCollection) GetListEntryFromAnimeId(id int) (*AnimeListEntry, boo
 }
 
 func (ac *AnimeCollection) GetAllAnime() []*BaseAnime {
-	if ac == nil {
+	if ac == nil || ac.MediaListCollection == nil {
 		return make([]*BaseAnime, 0)
 	}
 
 	var ret []*BaseAnime
 	addedId := make(map[int]bool)
 	for _, l := range ac.MediaListCollection.Lists {
-		if l.Entries == nil || len(l.Entries) == 0 {
+		if l == nil {
 			continue
 		}
 		for _, e := range l.Entries {
+			if e == nil || e.Media == nil {
+				continue
+			}
 			if _, ok := addedId[e.Media.ID]; !ok {
 				ret = append(ret, e.Media)
 				addedId[e.Media.ID] = true
@@ -63,15 +69,18 @@ func (ac *AnimeCollection) GetAllAnime() []*BaseAnime {
 }
 
 func (ac *AnimeCollection) FindAnime(mediaId int) (*BaseAnime, bool) {
-	if ac == nil {
+	if ac == nil || ac.MediaListCollection == nil {
 		return nil, false
 	}
 
 	for _, l := range ac.MediaListCollection.Lists {
-		if l.Entries == nil || len(l.Entries) == 0 {
+		if l == nil {
 			continue
 		}
 		for _, e := range l.Entries {
+			if e == nil || e.Media == nil {
+				continue
+			}
 			if e.Media.ID == mediaId {
 				return e.Media, true
 			}
@@ -88,10 +97,13 @@ func (ac *AnimeCollectionWithRelations) GetListEntryFromMediaId(id int) (*AnimeC
 
 	var entry *AnimeCollectionWithRelations_MediaListCollection_Lists_Entries
 	for _, l := range ac.MediaListCollection.Lists {
-		if l.Entries == nil || len(l.Entries) == 0 {
+		if l == nil {
 			continue
 		}
 		for _, e := range l.Entries {
+			if e == nil || e.Media == nil {
+				continue
+			}
 			if e.Media.ID == id {
 				entry = e
 				break
@@ -106,14 +118,20 @@ func (ac *AnimeCollectionWithRelations) GetListEntryFromMediaId(id int) (*AnimeC
 }
 
 func (ac *AnimeCollectionWithRelations) GetAllAnime() []*CompleteAnime {
+	if ac == nil || ac.MediaListCollection == nil {
+		return nil
+	}
 
 	var ret []*CompleteAnime
 	addedId := make(map[int]bool)
 	for _, l := range ac.MediaListCollection.Lists {
-		if l.Entries == nil || len(l.Entries) == 0 {
+		if l == nil {
 			continue
 		}
 		for _, e := range l.Entries {
+			if e == nil || e.Media == nil {
+				continue
+			}
 			if _, ok := addedId[e.Media.ID]; !ok {
 				ret = append(ret, e.Media)
 				addedId[e.Media.ID] = true
@@ -124,17 +142,57 @@ func (ac *AnimeCollectionWithRelations) GetAllAnime() []*CompleteAnime {
 }
 
 func (ac *AnimeCollectionWithRelations) FindAnime(mediaId int) (*CompleteAnime, bool) {
+	if ac == nil || ac.MediaListCollection == nil {
+		return nil, false
+	}
+
 	for _, l := range ac.MediaListCollection.Lists {
-		if l.Entries == nil || len(l.Entries) == 0 {
+		if l == nil {
 			continue
 		}
 		for _, e := range l.Entries {
+			if e == nil || e.Media == nil {
+				continue
+			}
 			if e.Media.ID == mediaId {
 				return e.Media, true
 			}
 		}
 	}
 	return nil, false
+}
+
+// WithoutMissingMedia copies the collection structure and omits lists and entries with missing data.
+func (ac *AnimeCollection) WithoutMissingMedia() *AnimeCollection {
+	if ac == nil || ac.MediaListCollection == nil {
+		return ac
+	}
+
+	result := *ac
+	collection := *ac.MediaListCollection
+	result.MediaListCollection = &collection
+	if collection.Lists == nil {
+		return &result
+	}
+
+	collection.Lists = make([]*AnimeList, 0, len(ac.MediaListCollection.Lists))
+	for _, list := range ac.MediaListCollection.Lists {
+		if list == nil {
+			continue
+		}
+		validList := *list
+		if list.Entries != nil {
+			validList.Entries = make([]*AnimeListEntry, 0, len(list.Entries))
+			for _, entry := range list.Entries {
+				if entry != nil && entry.Media != nil {
+					validList.Entries = append(validList.Entries, entry)
+				}
+			}
+		}
+		collection.Lists = append(collection.Lists, &validList)
+	}
+
+	return &result
 }
 
 type IFuzzyDate interface {

@@ -184,7 +184,9 @@ func (lc *LibraryCollection) hydrateCollectionLists(
 	for _, list := range aniLists {
 		entries := list.GetEntries()
 		for _, entry := range entries {
-			foundIds = append(foundIds, entry.Media.ID)
+			if entry != nil && entry.Media != nil {
+				foundIds = append(foundIds, entry.Media.ID)
+			}
 		}
 	}
 
@@ -195,7 +197,7 @@ func (lc *LibraryCollection) hydrateCollectionLists(
 		p.Go(func() *LibraryCollectionList {
 			// If the list has no status, return nil
 			// This occurs when there are custom lists (DEVNOTE: This shouldn't occur because we remove custom lists when the collection is fetched)
-			if list.Status == nil {
+			if list == nil || list.Status == nil {
 				return nil
 			}
 
@@ -206,6 +208,9 @@ func (lc *LibraryCollection) hydrateCollectionLists(
 			// If it is, create a new LibraryCollectionEntry with the associated local files
 			p2 := pool.NewWithResults[*LibraryCollectionEntry]()
 			for _, entry := range entries {
+				if entry == nil || entry.Media == nil {
+					continue
+				}
 				p2.Go(func() *LibraryCollectionEntry {
 					if slices.Contains(mIds, entry.Media.ID) {
 
