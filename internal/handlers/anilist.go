@@ -61,7 +61,7 @@ func (h *Handler) HandleGetRawAnimeCollection(c echo.Context) error {
 		return h.RespondWithError(c, err)
 	}
 
-	return h.RespondWithData(c, animeCollection)
+	return h.RespondWithData(c, animeCollection.WithoutMissingMedia())
 }
 
 var tagsCache *anilist.MediaTagMap
