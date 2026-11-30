@@ -52,7 +52,7 @@ export function EpisodeListPaginatedGrid(props: EpisodeListPaginatedGridProps) {
         maxCol,
     } = props
 
-    const [page, setPage] = useState(1)
+    const [selectedPage, setPage] = useState(1)
 
     // Update page when shouldDefaultToPageWithEpisode changes
     React.useEffect(() => {
@@ -70,10 +70,15 @@ export function EpisodeListPaginatedGrid(props: EpisodeListPaginatedGridProps) {
     const shouldPaginate = length >= minLengthBeforePagination
 
     const totalPages = shouldPaginate ? Math.ceil(length / itemsPerPage) : 1
+    const page = Math.min(selectedPage, totalPages)
     const startIndex = shouldPaginate ? (page - 1) * itemsPerPage : 0
     const endIndex = shouldPaginate ? Math.min(startIndex + itemsPerPage, length) : length
 
     const currentItems = Array.from({ length: endIndex - startIndex }, (_, index) => renderItem(startIndex + index))
+
+    React.useEffect(() => {
+        setPage(current => Math.min(current, totalPages))
+    }, [totalPages])
 
     // Calculate which page numbers to show
     const getVisiblePages = () => {
