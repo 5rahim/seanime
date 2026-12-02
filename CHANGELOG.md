@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
   - Sandboxed the Denshi renderer, restricted webview origins, hardened IPC/navigation, and added CSP
   - Updated vulnerable Go and npm dependencies; added CodeQL
 - 🦺 Denshi: Fixed proxied images not loading from the local server
+- 🦺 Denshi: Route plugin and webview images through the app proxy
 - 🦺 Images: Fixed image proxy requests being rejected by the local request boundary
 
 ## v3.10.5

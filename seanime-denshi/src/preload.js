@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld(
         localServer: {
             getPort: () => ipcRenderer.invoke("get-local-server-port"),
             allowWebviewOrigin: (origin) => ipcRenderer.invoke("denshi:allowWebviewOrigin", origin),
+            setProxy: (proxy) => ipcRenderer.invoke("denshi:setProxy", proxy),
         },
 
         startup: {

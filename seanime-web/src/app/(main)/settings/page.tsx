@@ -461,6 +461,8 @@ export default function Page() {
                                     },
                                 })
 
+                                await window.electron?.localServer?.setProxy?.(data.proxy || "")
+
                                 const prevTheme = status?.themeSettings ?? { id: 0, ...THEME_DEFAULT_VALUES }
                                 const shouldSaveSpoilerSettings =
                                     data.hideAnimeSpoilers !== prevTheme.hideAnimeSpoilers

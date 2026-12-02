@@ -1,4 +1,3 @@
-import { net } from "electron"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { log } from "./logging"
@@ -58,21 +57,51 @@ export function getDesktopServerBaseUrl(): string {
     return `http://${DESKTOP_SERVER_HOST}:${getDesktopServerPort()}`
 }
 
-export async function isDesktopServerReachable(): Promise<boolean> {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 1000)
-    try {
-        const response = await net.fetch(`${getDesktopServerBaseUrl()}/api/v1/status`, {
-            signal: controller.signal,
+function getLocalServerJSON<T>(path: string, timeoutMs: number): Promise<T | null> {
+    return new Promise(resolve => {
+        const base = new URL(getDesktopServerBaseUrl())
+        const req = http.get({
+            hostname: base.hostname,
+            port: base.port,
+            path,
+            timeout: timeoutMs,
+        }, res => {
+            if (res.statusCode !== 200) {
+                res.resume()
+                resolve(null)
+                return
+            }
+            let body = ""
+            res.setEncoding("utf8")
+            res.on("data", chunk => body += chunk)
+            res.on("end", () => {
+                try {
+                    resolve(JSON.parse(body) as T)
+                }
+                catch {
+                    resolve(null)
+                }
+            })
         })
-        return response.ok
-    }
-    catch {
-        return false
-    }
-    finally {
-        clearTimeout(timeoutId)
-    }
+        req.on("timeout", () => {
+            req.destroy()
+            resolve(null)
+        })
+        req.on("error", () => resolve(null))
+    })
+}
+
+export async function isDesktopServerReachable(): Promise<boolean> {
+    return await getLocalServerJSON("/api/v1/status", 1000) !== null
+}
+
+export async function getDesktopServerProxy(): Promise<string> {
+    const payload = await getLocalServerJSON<{
+        data?: { settings?: { app?: { proxy?: string } } }
+        settings?: { app?: { proxy?: string } }
+    }>("/api/v1/status", 2000)
+    const settings = payload?.data?.settings ?? payload?.settings
+    return typeof settings?.app?.proxy === "string" ? settings.app.proxy : ""
 }
 
 export function startLocalServer(): number {

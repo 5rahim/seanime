@@ -10,6 +10,7 @@ import {
     powerSaveBlocker,
     protocol,
     screen,
+    session,
     shell,
     Tray,
     webContents,
@@ -22,6 +23,7 @@ import { setupChromiumFlags } from "./chromium-flags"
 import { DENSHI_SETTINGS_DEFAULTS, DenshiSettings, loadDenshiSettings, saveDenshiSettings } from "./denshi-settings"
 import {
     allowedWebviewOrigins,
+    getDesktopServerProxy,
     getLocalServerPort,
     isAllowedLocalEmbedURL,
     isDesktopServerReachable,
@@ -555,7 +557,67 @@ function createTray() {
 // Seanime server
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+function toElectronProxyRules(proxy: string): string | null {
+    let parsed: URL
+    try {
+        parsed = new URL(proxy.includes("://") ? proxy : `http://${proxy}`)
+    }
+    catch {
+        return null
+    }
+
+    const host = parsed.hostname
+    const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80")
+    if (!host || !port) return null
+
+    switch (parsed.protocol) {
+        case "http:":
+            return `http=${host}:${port};https=${host}:${port}`
+        case "https:":
+            return `https=${host}:${port}`
+        case "socks5:":
+        case "socks5h:":
+            return `socks5://${host}:${port}`
+        default:
+            return null
+    }
+}
+
+async function applyRendererProxy(proxy: string) {
+    const raw = proxy.trim()
+    try {
+        if (!raw) {
+            await session.defaultSession.setProxy({ mode: "system" })
+            logger.settings.info("Renderer proxy disabled")
+            return
+        }
+
+        const rules = toElectronProxyRules(raw)
+        if (!rules) {
+            logger.settings.warn("Unsupported renderer proxy setting", raw)
+            return
+        }
+
+        await session.defaultSession.setProxy({
+            proxyRules: rules,
+            proxyBypassRules: "localhost,127.0.0.1,::1",
+        })
+        logger.settings.info("Renderer proxy configured", rules)
+    }
+    catch (err) {
+        logger.settings.error("Failed to configure renderer proxy", formatError(err))
+    }
+}
+
+let rendererProxyApplied = false
+
+async function applyRendererProxyFromServer() {
+    const proxy = await getDesktopServerProxy()
+    await applyRendererProxy(proxy)
+}
+
 async function launchSeanimeServer(isRestart: boolean): Promise<void> {
+    rendererProxyApplied = false
     return new Promise<void>((resolve, reject) => {
         let startupResolved = false
         let startupPollInterval: NodeJS.Timeout | null = null
@@ -619,6 +681,10 @@ async function launchSeanimeServer(isRestart: boolean): Promise<void> {
             }
 
             if (await isDesktopServerReachable()) {
+                if (!rendererProxyApplied) {
+                    rendererProxyApplied = true
+                    void applyRendererProxyFromServer()
+                }
                 checkFinalizeStartup("HTTP status probe")
             }
         }
@@ -1518,6 +1584,12 @@ app.whenReady().then(async () => {
             }
         })
         ipcMain.handle("get-local-server-port", () => getLocalServerPort())
+
+        ipcMain.handle("denshi:setProxy", async (_: Electron.IpcMainInvokeEvent, proxy: unknown) => {
+            if (typeof proxy !== "string") return false
+            await applyRendererProxy(proxy)
+            return true
+        })
 
         ipcMain.handle("denshi:allowWebviewOrigin", (_: Electron.IpcMainInvokeEvent, origin: string) => {
             try {
