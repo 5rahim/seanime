@@ -16,6 +16,10 @@ class HMACAuth {
     }
 
     async generateToken(endpoint: string): Promise<string> {
+        return this.generateTokenSync(endpoint)
+    }
+
+    generateTokenSync(endpoint: string): string {
         const now = Math.floor(Date.now() / 1000)
         const claims: TokenClaims = {
             endpoint,
@@ -32,7 +36,7 @@ class HMACAuth {
             .replace(/=/g, "")
 
         // Generate HMAC signature
-        const signature = await this.generateHMACSignature(claimsB64)
+        const signature = this.generateHMACSignature(claimsB64)
 
         // Return token in format: claims.signature
         return `${claimsB64}.${signature}`
@@ -45,7 +49,7 @@ class HMACAuth {
         })
     }
 
-    private async generateHMACSignature(data: string): Promise<string> {
+    private generateHMACSignature(data: string): string {
         const signature = CryptoJS.HmacSHA256(data, this.secret)
 
         const base64 = CryptoJS.enc.Base64.stringify(signature)

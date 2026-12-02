@@ -1,4 +1,5 @@
 import { HIDE_IMAGES } from "@/types/constants"
+import { getImageUrl } from "@/lib/server/assets"
 import React, { forwardRef, useEffect, useState } from "react"
 
 type ImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
@@ -41,6 +42,7 @@ export const SeaImage = forwardRef<HTMLImageElement, ImageProps & { isExternal?:
             || (allowGif && props.src.endsWith(".gif"))
         )
 
+        const resolvedSrc = typeof props.src === "string" ? getImageUrl(props.src) : props.src
         const effectiveOverride = (blocked || hasError) ? "/no-cover.png" : props.overrideSrc
 
         function handleError() {
@@ -51,7 +53,7 @@ export const SeaImage = forwardRef<HTMLImageElement, ImageProps & { isExternal?:
         return <Image
             ref={ref}
             {...props}
-            src={props.src || ""}
+            src={resolvedSrc || ""}
             alt={props.alt || ""}
             fill={fill}
             priority={priority}

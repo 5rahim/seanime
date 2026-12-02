@@ -128,6 +128,9 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 	v1.Use(h.FeaturesMiddleware)
 
 	imageProxy := &util.ImageProxy{}
+	if app.Config.Cache.Dir != "" {
+		imageProxy.CacheDir = filepath.Join(app.Config.Cache.Dir, "images")
+	}
 	v1.GET("/image-proxy", imageProxy.ProxyImage)
 
 	v1.GET("/internal/docs", h.HandleGetDocs)
