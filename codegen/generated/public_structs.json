@@ -100927,7 +100927,17 @@
     "name": "ImageProxy",
     "formattedName": "Util_ImageProxy",
     "package": "util",
-    "fields": [],
+    "fields": [
+      {
+        "name": "CacheDir",
+        "jsonName": "CacheDir",
+        "goType": "string",
+        "typescriptType": "string",
+        "required": true,
+        "public": true,
+        "comments": []
+      }
+    ],
     "comments": []
   },
   {

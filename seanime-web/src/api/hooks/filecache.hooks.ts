@@ -42,3 +42,15 @@ export function useClearFileCacheMediastreamVideoFiles(onSuccess?: () => void) {
         },
     })
 }
+
+export function useClearImageCache(onSuccess?: () => void) {
+    return useServerMutation<boolean>({
+        endpoint: API_ENDPOINTS.FILECACHE.ClearImageCache.endpoint,
+        method: API_ENDPOINTS.FILECACHE.ClearImageCache.methods[0],
+        mutationKey: [API_ENDPOINTS.FILECACHE.ClearImageCache.key],
+        onSuccess: async () => {
+            toast.success("Image cache cleared")
+            onSuccess?.()
+        },
+    })
+}

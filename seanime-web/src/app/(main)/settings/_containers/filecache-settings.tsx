@@ -1,4 +1,9 @@
-import { useClearFileCacheMediastreamVideoFiles, useGetFileCacheTotalSize, useRemoveFileCacheBucket } from "@/api/hooks/filecache.hooks"
+import {
+    useClearFileCacheMediastreamVideoFiles,
+    useClearImageCache,
+    useGetFileCacheTotalSize,
+    useRemoveFileCacheBucket,
+} from "@/api/hooks/filecache.hooks"
 import { Button } from "@/components/ui/button"
 import React from "react"
 import { SettingsCard } from "../_components/settings-card"
@@ -25,7 +30,11 @@ export function FilecacheSettings(props: FilecacheSettingsProps) {
         getTotalSize()
     })
 
-    const isClearing = _isClearing || _isClearing2
+    const { mutate: clearImageCache, isPending: _isClearing3 } = useClearImageCache(() => {
+        getTotalSize()
+    })
+
+    const isClearing = _isClearing || _isClearing2 || _isClearing3
 
     return (
         <div className="space-y-4">
@@ -50,6 +59,9 @@ export function FilecacheSettings(props: FilecacheSettingsProps) {
                     </Button>
                     <Button intent="warning-subtle" onClick={() => clearBucket({ bucket: "onlinestream" })} disabled={isClearing}>
                         Clear online streaming cache
+                    </Button>
+                    <Button intent="warning-subtle" onClick={() => clearImageCache()} disabled={isClearing}>
+                        Clear image cache
                     </Button>
                 </div>
             </SettingsCard>

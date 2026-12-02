@@ -13,6 +13,7 @@ const (
 	CheckForUpdatesEndpoint                            = "RELEASES-check-for-updates"
 	ClearAllChapterDownloadQueueEndpoint               = "MANGA-DOWNLOAD-clear-all-chapter-download-queue"
 	ClearFileCacheMediastreamVideoFilesEndpoint        = "FILECACHE-clear-file-cache-mediastream-video-files"
+	ClearImageCacheEndpoint                            = "FILECACHE-clear-image-cache"
 	CreateAutoDownloaderProfileEndpoint                = "AUTO-DOWNLOADER-create-auto-downloader-profile"
 	CreateAutoDownloaderRuleEndpoint                   = "AUTO-DOWNLOADER-create-auto-downloader-rule"
 	CreatePlaylistEndpoint                             = "PLAYLIST-create-playlist"

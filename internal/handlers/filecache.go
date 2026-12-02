@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"os"
+	"path/filepath"
 	"seanime/internal/util"
 	"strings"
 
@@ -102,5 +104,27 @@ func (h *Handler) HandleClearFileCacheMediastreamVideoFiles(c echo.Context) erro
 	}
 
 	// Return a success response
+	return h.RespondWithData(c, true)
+}
+
+// HandleClearImageCache
+//
+//	@summary deletes the image proxy cache.
+//	@desc Returns 'true' if the operation was successful.
+//	@route /api/v1/filecache/images [DELETE]
+//	@returns bool
+func (h *Handler) HandleClearImageCache(c echo.Context) error {
+	if err := h.guardStrictLocalOnlyAction(c); err != nil {
+		return err
+	}
+
+	if h.App.Config.Cache.Dir == "" {
+		return h.RespondWithData(c, true)
+	}
+
+	if err := os.RemoveAll(filepath.Join(h.App.Config.Cache.Dir, "images")); err != nil {
+		return h.RespondWithError(c, err)
+	}
+
 	return h.RespondWithData(c, true)
 }

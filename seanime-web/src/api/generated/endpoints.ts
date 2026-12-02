@@ -923,6 +923,16 @@ export const API_ENDPOINTS = {
             methods: ["DELETE"],
             endpoint: "/api/v1/filecache/mediastream/videofiles",
         },
+        /**
+         *  @description
+         *  Route deletes the image proxy cache.
+         *  Returns 'true' if the operation was successful.
+         */
+        ClearImageCache: {
+            key: "FILECACHE-clear-image-cache",
+            methods: ["DELETE"],
+            endpoint: "/api/v1/filecache/images",
+        },
     },
     LIBRARY_EXPLORER: {
         /**
