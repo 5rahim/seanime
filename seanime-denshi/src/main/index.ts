@@ -894,7 +894,7 @@ function createMainWindow() {
             sandbox: true,
             preload: path.join(app.getAppPath(), "dist/main/preload.cjs"),
             webSecurity: true,
-            allowRunningInsecureContent: true,
+            allowRunningInsecureContent: false,
             enableBlinkFeatures: "FontAccess, AudioVideoTracks",
             backgroundThrottling: false,
             webviewTag: true,

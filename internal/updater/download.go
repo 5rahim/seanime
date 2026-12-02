@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"seanime/internal/util"
+	"strings"
 	"time"
 )
 
@@ -78,10 +79,21 @@ func (u *Updater) DownloadLatestReleaseN(assetUrl, dest, folderName string) (str
 	return dest, nil
 }
 
+func sanitizeUpdateFolderName(name string) (string, error) {
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
+		return "", fmt.Errorf("invalid update folder name: %q", name)
+	}
+	return name, nil
+}
+
 func (u *Updater) decompressZip(archivePath string, folderName string) (dest string, err error) {
 	topFolderName := "seanime-" + u.LatestRelease.Version
 	if folderName != "" {
 		topFolderName = folderName
+	}
+	topFolderName, err = sanitizeUpdateFolderName(topFolderName)
+	if err != nil {
+		return "", err
 	}
 	// "/seanime-repo/seanime-v1.0.0.zip" -> "/seanime-repo/seanime-1.0.0/"
 	dest = filepath.Join(filepath.Dir(archivePath), topFolderName) // "/seanime-repo/seanime-v1.0.0"
@@ -161,6 +173,10 @@ func (u *Updater) decompressTarGz(archivePath string, folderName string) (dest s
 	topFolderName := "seanime-" + u.LatestRelease.Version
 	if folderName != "" {
 		topFolderName = folderName
+	}
+	topFolderName, err = sanitizeUpdateFolderName(topFolderName)
+	if err != nil {
+		return "", err
 	}
 	dest = filepath.Join(filepath.Dir(archivePath), topFolderName)
 

@@ -529,11 +529,14 @@ func (d *Dummy) copyThrottled(ctx context.Context, w http.ResponseWriter, r io.R
 		}
 	}
 
-	chunkSize := settings.ChunkSize
-	if chunkSize <= 0 {
-		chunkSize = chunkSize
+	size := settings.ChunkSize
+	if size <= 0 {
+		size = chunkSize
 	}
-	buf := make([]byte, chunkSize)
+	if size > 8*1024*1024 {
+		size = 8 * 1024 * 1024
+	}
+	buf := make([]byte, size)
 	left := length
 	random := rand.New(rand.NewSource(time.Now().UnixNano()))
 

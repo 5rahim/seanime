@@ -4,13 +4,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"io"
 
 	"github.com/huin/goupnp/dcps/internetgateway1"
 	"github.com/huin/goupnp/dcps/internetgateway2"
+	"golang.org/x/crypto/scrypt"
 )
 
 type UPnPClient interface {
@@ -160,9 +160,12 @@ func EncryptJoinCode(ip string, port int, password string) (string, error) {
 	plainText := fmt.Sprintf("%s:%d", ip, port)
 
 	// Derive 256-bit key from password
-	key := sha256.Sum256([]byte(password))
+	key, err := scrypt.Key([]byte(password), []byte("seanime-join-code"), 1<<15, 8, 1, 32)
+	if err != nil {
+		return "", err
+	}
 
-	block, err := aes.NewCipher(key[:])
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}
@@ -187,9 +190,12 @@ func DecryptJoinCode(code, password string) (string, error) {
 		return "", err
 	}
 
-	key := sha256.Sum256([]byte(password))
+	key, err := scrypt.Key([]byte(password), []byte("seanime-join-code"), 1<<15, 8, 1, 32)
+	if err != nil {
+		return "", err
+	}
 
-	block, err := aes.NewCipher(key[:])
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}

@@ -115,11 +115,8 @@ type LibrarySettings struct {
 }
 
 func (o *LibrarySettings) GetLibraryPaths() (ret []string) {
-	ret = make([]string, len(o.LibraryPaths)+1)
-	ret[0] = o.LibraryPath
-	if len(o.LibraryPaths) > 0 {
-		copy(ret[1:], o.LibraryPaths)
-	}
+	ret = append(ret, o.LibraryPath)
+	ret = append(ret, o.LibraryPaths...)
 	return
 }
 

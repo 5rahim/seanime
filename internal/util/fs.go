@@ -150,6 +150,9 @@ func ResolveArchiveEntryPath(destRoot, entryName string) (string, error) {
 	if normalizedEntry == "" || cleanedEntry == "." || cleanedEntry == "/" {
 		return "", fmt.Errorf("invalid archive entry path: %q", entryName)
 	}
+	if !filepath.IsLocal(filepath.FromSlash(cleanedEntry)) {
+		return "", fmt.Errorf("%w: %s", ErrArchivePathTraversal, entryName)
+	}
 
 	resolvedPath := filepath.Join(destRoot, filepath.FromSlash(normalizedEntry))
 	normalizedDestRoot, err := normalizeComparablePath(destRoot)

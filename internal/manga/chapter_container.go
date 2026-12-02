@@ -36,7 +36,7 @@ func (r *Repository) setLocalSourceDirectories(localProvider *manga_providers.Lo
 	if r.settings == nil || r.settings.Manga == nil {
 		return
 	}
-	dirs := make([]string, 0, 1+len(r.settings.Manga.LocalSourceDirectories))
+	dirs := make([]string, 0)
 	if r.settings.Manga.LocalSourceDirectory != "" {
 		dirs = append(dirs, r.settings.Manga.LocalSourceDirectory)
 	}

@@ -85,13 +85,14 @@ export function startLocalServer(): number {
         }
 
         const id = match[1]
-        let url = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0e`
+        const safeId = encodeURIComponent(id)
+        let url = `https://www.youtube-nocookie.com/embed/${safeId}?autoplay=1&enablejsapi=1&autoplay=1&playsinline=1&modestbranding=1&rel=0e`
         if (id.startsWith("compact_")) {
-            const videoID = id.substring(8)
+            const videoID = encodeURIComponent(id.substring(8))
             url = `https://www.youtube-nocookie.com/embed/${videoID}?autoplay=1&controls=0&mute=1&disablekb=1&loop=1&vq=medium&playlist=${videoID}&cc_lang_pref=ja&enablejsapi=true`
         }
         if (id.startsWith("banner_")) {
-            const videoID = id.substring(7)
+            const videoID = encodeURIComponent(id.substring(7))
             url = `https://www.youtube-nocookie.com/embed/${videoID}?autoplay=1&controls=0&mute=1&disablekb=1&loop=1&playlist=${videoID}&cc_lang_pref=ja&enablejsapi=true`
         }
 
