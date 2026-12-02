@@ -53,6 +53,7 @@ import (
 	"seanime/internal/user"
 	"seanime/internal/util"
 	"seanime/internal/util/filecache"
+	"seanime/internal/util/netproxy"
 	"seanime/internal/util/result"
 	"seanime/internal/videocore"
 	"sync"
@@ -513,6 +514,11 @@ func NewApp(configOpts *ConfigOptions, selfupdater *updater.SelfUpdater) *App {
 	// Run database migrations if version has changed
 	app.runMigrations()
 
+	// Apply the app proxy before any module starts network traffic
+	if settings, err := app.Database.GetSettings(); err == nil {
+		app.applyProxySettings(settings)
+	}
+
 	// Initialize modules that only need to be initialized once
 	app.initModulesOnce()
 
@@ -590,5 +596,15 @@ func (a *App) AddOnRefreshAnilistCollectionFunc(key string, f func()) {
 func (a *App) Cleanup() {
 	for _, f := range a.Cleanups {
 		f()
+	}
+}
+
+func (a *App) applyProxySettings(settings *models.Settings) {
+	proxy := ""
+	if settings != nil && settings.App != nil {
+		proxy = settings.App.Proxy
+	}
+	if err := netproxy.Set(proxy); err != nil {
+		a.Logger.Warn().Err(err).Str("proxy", proxy).Msg("app: Invalid proxy setting; outbound traffic will not use it")
 	}
 }

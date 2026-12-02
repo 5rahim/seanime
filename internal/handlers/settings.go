@@ -9,6 +9,7 @@ import (
 	"seanime/internal/database/models"
 	"seanime/internal/torrents/torrent"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"strings"
 	"time"
 
@@ -55,6 +56,7 @@ func (h *Handler) HandleGettingStarted(c echo.Context) error {
 		Manga                  models.MangaSettings        `json:"manga"`
 		Notifications          models.NotificationSettings `json:"notifications"`
 		Nakama                 models.NakamaSettings       `json:"nakama"`
+		App                    models.AppSettings          `json:"app"`
 		EnableTranscode        bool                        `json:"enableTranscode"`
 		EnableTorrentStreaming bool                        `json:"enableTorrentStreaming"`
 		DebridProvider         string                      `json:"debridProvider"`
@@ -65,6 +67,11 @@ func (h *Handler) HandleGettingStarted(c echo.Context) error {
 	if err := c.Bind(&b); err != nil {
 		return h.RespondWithError(c, err)
 	}
+	proxy, err := normalizeAppProxy(b.App.Proxy)
+	if err != nil {
+		return h.RespondWithError(c, err)
+	}
+	b.App.Proxy = proxy
 
 	// Resolve incoming virtual paths to physical paths on iOS
 	if b.Library.LibraryPath != "" {
@@ -75,6 +82,9 @@ func (h *Handler) HandleGettingStarted(c echo.Context) error {
 	}
 	if b.Manga.LocalSourceDirectory != "" {
 		b.Manga.LocalSourceDirectory = util.ResolvePhysicalPath(b.Manga.LocalSourceDirectory)
+	}
+	for i, p := range b.Manga.LocalSourceDirectories {
+		b.Manga.LocalSourceDirectories[i] = util.ResolvePhysicalPath(p)
 	}
 
 	prevSettings, _ := h.App.Database.GetSettings()
@@ -90,6 +100,10 @@ func (h *Handler) HandleGettingStarted(c echo.Context) error {
 		b.Library.LibraryPaths = []string{}
 	}
 	b.Library.LibraryPath = filepath.ToSlash(b.Library.LibraryPath)
+	if b.Manga.LocalSourceDirectory != "" {
+		b.Manga.LocalSourceDirectory = filepath.ToSlash(filepath.Clean(b.Manga.LocalSourceDirectory))
+	}
+	b.Manga.LocalSourceDirectories = normalizeMangaSourceDirectories(b.Manga.LocalSourceDirectory, b.Manga.LocalSourceDirectories)
 
 	b.Library.IncludeOnlineStreamingInLibrary = b.Library.EnableOnlinestream
 
@@ -106,6 +120,7 @@ func (h *Handler) HandleGettingStarted(c echo.Context) error {
 		Manga:         &b.Manga,
 		Notifications: &b.Notifications,
 		Nakama:        &b.Nakama,
+		App:           &b.App,
 		AutoDownloader: &models.AutoDownloaderSettings{
 			Provider:              b.Library.TorrentProvider,
 			Interval:              20,
@@ -184,12 +199,18 @@ func (h *Handler) HandleSaveSettings(c echo.Context) error {
 		Manga         models.MangaSettings        `json:"manga"`
 		Notifications models.NotificationSettings `json:"notifications"`
 		Nakama        models.NakamaSettings       `json:"nakama"`
+		App           models.AppSettings          `json:"app"`
 	}
 	var b body
 
 	if err := c.Bind(&b); err != nil {
 		return h.RespondWithError(c, err)
 	}
+	proxy, err := normalizeAppProxy(b.App.Proxy)
+	if err != nil {
+		return h.RespondWithError(c, err)
+	}
+	b.App.Proxy = proxy
 
 	// Resolve incoming virtual paths to physical paths on iOS
 	if util.IsIOS() {
@@ -201,6 +222,9 @@ func (h *Handler) HandleSaveSettings(c echo.Context) error {
 		}
 		if b.Manga.LocalSourceDirectory != "" {
 			b.Manga.LocalSourceDirectory = util.ResolvePhysicalPath(b.Manga.LocalSourceDirectory)
+		}
+		for i, p := range b.Manga.LocalSourceDirectories {
+			b.Manga.LocalSourceDirectories[i] = util.ResolvePhysicalPath(p)
 		}
 	}
 
@@ -223,6 +247,11 @@ func (h *Handler) HandleSaveSettings(c echo.Context) error {
 	if b.Library.LibraryPath != "" {
 		b.Library.LibraryPath = filepath.ToSlash(filepath.Clean(b.Library.LibraryPath))
 	}
+
+	if b.Manga.LocalSourceDirectory != "" {
+		b.Manga.LocalSourceDirectory = filepath.ToSlash(filepath.Clean(b.Manga.LocalSourceDirectory))
+	}
+	b.Manga.LocalSourceDirectories = normalizeMangaSourceDirectories(b.Manga.LocalSourceDirectory, b.Manga.LocalSourceDirectories)
 
 	if b.Library.LibraryPaths == nil || b.Library.LibraryPath == "" {
 		b.Library.LibraryPaths = []string{}
@@ -278,6 +307,7 @@ func (h *Handler) HandleSaveSettings(c echo.Context) error {
 		Discord:        &b.Discord,
 		Notifications:  &b.Notifications,
 		Nakama:         &b.Nakama,
+		App:            &b.App,
 		AutoDownloader: &autoDownloaderSettings,
 	})
 
@@ -326,6 +356,9 @@ func (h *Handler) HandlePatchSetting(c echo.Context) error {
 	if err != nil {
 		return h.RespondWithError(c, err)
 	}
+	if err := normalizePatchedSettings(nextSettings); err != nil {
+		return h.RespondWithError(c, err)
+	}
 
 	if err := h.guardStrictSettingsMutation(c, prevSettings, nextSettings.Library, nextSettings.Manga); err != nil {
 		return err
@@ -334,12 +367,17 @@ func (h *Handler) HandlePatchSetting(c echo.Context) error {
 		return err
 	}
 
-	nextSettings.BaseModel = models.BaseModel{
-		ID:        1,
-		UpdatedAt: time.Now(),
-	}
-
-	settings, err := h.App.Database.UpsertSettings(nextSettings)
+	settings, err := h.App.Database.UpdateSettings(func(s *models.Settings) error {
+		next, err := models.SetSettingsPath(s, b.Path, b.Value)
+		if err != nil {
+			return err
+		}
+		if err := normalizePatchedSettings(next); err != nil {
+			return err
+		}
+		*s = *next
+		return nil
+	})
 	if err != nil {
 		return h.RespondWithError(c, err)
 	}
@@ -376,11 +414,6 @@ func (h *Handler) HandleSaveAutoDownloaderSettings(c echo.Context) error {
 		return h.RespondWithError(c, err)
 	}
 
-	currSettings, err := h.App.Database.GetSettings()
-	if err != nil {
-		return h.RespondWithError(c, err)
-	}
-
 	// Validation
 	if b.Interval < 15 {
 		return h.RespondWithError(c, errors.New("interval must be at least 15 minutes"))
@@ -396,13 +429,10 @@ func (h *Handler) HandleSaveAutoDownloaderSettings(c echo.Context) error {
 		UseDebrid:             b.UseDebrid,
 	}
 
-	currSettings.AutoDownloader = autoDownloaderSettings
-	currSettings.BaseModel = models.BaseModel{
-		ID:        1,
-		UpdatedAt: time.Now(),
-	}
-
-	_, err = h.App.Database.UpsertSettings(currSettings)
+	_, err := h.App.Database.UpdateSettings(func(s *models.Settings) error {
+		s.AutoDownloader = autoDownloaderSettings
+		return nil
+	})
 	if err != nil {
 		return h.RespondWithError(c, err)
 	}
@@ -439,13 +469,10 @@ func (h *Handler) HandleSaveMediaPlayerSettings(c echo.Context) error {
 		return err
 	}
 
-	currSettings.MediaPlayer = b.MediaPlayer
-	currSettings.BaseModel = models.BaseModel{
-		ID:        1,
-		UpdatedAt: time.Now(),
-	}
-
-	_, err = h.App.Database.UpsertSettings(currSettings)
+	_, err = h.App.Database.UpdateSettings(func(s *models.Settings) error {
+		s.MediaPlayer = b.MediaPlayer
+		return nil
+	})
 	if err != nil {
 		return h.RespondWithError(c, err)
 	}
@@ -453,4 +480,76 @@ func (h *Handler) HandleSaveMediaPlayerSettings(c echo.Context) error {
 	h.App.InitOrRefreshModules()
 
 	return h.RespondWithData(c, true)
+}
+
+func normalizeMangaSourceDirectories(primary string, dirs models.LibraryPaths) models.LibraryPaths {
+	if dirs == nil {
+		return models.LibraryPaths{}
+	}
+	cleaned := make(models.LibraryPaths, 0, len(dirs))
+	for _, p := range dirs {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		p = filepath.ToSlash(filepath.Clean(p))
+		if primary != "" && util.IsSameDir(p, primary) {
+			continue
+		}
+		cleaned = append(cleaned, p)
+	}
+	return models.LibraryPaths(lo.Uniq(cleaned))
+}
+
+func normalizeAppProxy(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if _, err := netproxy.Parse(raw); err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
+// normalizePatchedSettings applies the same validation and normalization as a full save
+// to a single-path settings patch.
+func normalizePatchedSettings(settings *models.Settings) error {
+	if settings == nil {
+		return nil
+	}
+	if settings.App != nil {
+		proxy, err := normalizeAppProxy(settings.App.Proxy)
+		if err != nil {
+			return err
+		}
+		settings.App.Proxy = proxy
+	}
+	if settings.MediaPlayer != nil {
+		settings.MediaPlayer.VlcPath = strings.TrimSpace(strings.Trim(settings.MediaPlayer.VlcPath, "\""))
+		settings.MediaPlayer.MpcPath = strings.TrimSpace(strings.Trim(settings.MediaPlayer.MpcPath, "\""))
+		settings.MediaPlayer.MpvPath = strings.TrimSpace(strings.Trim(settings.MediaPlayer.MpvPath, "\""))
+		settings.MediaPlayer.IinaPath = strings.TrimSpace(strings.Trim(settings.MediaPlayer.IinaPath, "\""))
+	}
+	if settings.Torrent != nil {
+		settings.Torrent.QBittorrentPath = strings.TrimSpace(strings.Trim(settings.Torrent.QBittorrentPath, "\""))
+		settings.Torrent.TransmissionPath = strings.TrimSpace(strings.Trim(settings.Torrent.TransmissionPath, "\""))
+	}
+	if settings.Manga != nil {
+		if settings.Manga.LocalSourceDirectory != "" {
+			settings.Manga.LocalSourceDirectory = filepath.ToSlash(filepath.Clean(settings.Manga.LocalSourceDirectory))
+		}
+		if util.IsIOS() && settings.Manga.LocalSourceDirectory != "" {
+			settings.Manga.LocalSourceDirectory = util.ResolvePhysicalPath(settings.Manga.LocalSourceDirectory)
+		}
+		for i, p := range settings.Manga.LocalSourceDirectories {
+			p = filepath.ToSlash(filepath.Clean(p))
+			if util.IsIOS() {
+				p = util.ResolvePhysicalPath(p)
+			}
+			settings.Manga.LocalSourceDirectories[i] = p
+		}
+		settings.Manga.LocalSourceDirectories = normalizeMangaSourceDirectories(settings.Manga.LocalSourceDirectory, settings.Manga.LocalSourceDirectories)
+	}
+	if settings.Library != nil && settings.Library.LibraryPath != "" {
+		settings.Library.LibraryPath = filepath.ToSlash(filepath.Clean(settings.Library.LibraryPath))
+	}
+	return nil
 }

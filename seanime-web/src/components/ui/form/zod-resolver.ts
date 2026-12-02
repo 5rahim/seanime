@@ -10,23 +10,31 @@ export type Options = {
 }
 
 const getType = (field: z.ZodTypeAny) => {
-    switch (field._def.typeName) {
-        case "ZodArray":
+    switch ((field as any)?._def?.type) {
+        case "array":
             return "array"
-        case "ZodObject":
+        case "object":
             return "object"
-        case "ZodNumber":
+        case "number":
             return "number"
-        case "ZodDate":
+        case "date":
             return "date"
-        case "ZodString":
+        case "string":
         default:
             return "text"
     }
 }
 
-const getArrayOption = (field: any, name: string) => {
-    return field._def[name]?.value
+const getArrayOption = (field: any, name: "minLength" | "maxLength") => {
+    const checks = field?._def?.checks
+    if (Array.isArray(checks)) {
+        const checkName = name === "minLength" ? "min_length" : "max_length"
+        const hit = checks.find((check: any) => check?._zod?.def?.check === checkName) as any
+        if (hit) {
+            return name === "minLength" ? hit._zod.def.minimum : hit._zod.def.maximum
+        }
+    }
+    return field?._def?.[name]?.value
 }
 
 /**
@@ -39,10 +47,11 @@ export const getFieldsFromSchema = (schema: z.ZodTypeAny): FieldValues[] => {
     const fields: FieldValues[] = []
 
     let schemaFields: Record<string, any> = {}
-    if (schema._def.typeName === "ZodArray") {
-        schemaFields = schema._def.type.shape
-    } else if (schema._def.typeName === "ZodObject") {
-        schemaFields = schema._def.shape()
+    const type = (schema as any)?._def?.type
+    if (type === "array") {
+        schemaFields = (schema as any).element?.shape ?? {}
+    } else if (type === "object") {
+        schemaFields = (schema as any).shape
     } else {
         return fields
     }
@@ -51,7 +60,7 @@ export const getFieldsFromSchema = (schema: z.ZodTypeAny): FieldValues[] => {
         const field = schemaFields[name]
 
         const options: Options = {}
-        if (field._def.typeName === "ZodArray") {
+        if ((field as any)?._def?.type === "array") {
             options.min = getArrayOption(field, "minLength")
             options.max = getArrayOption(field, "maxLength")
         }
@@ -70,7 +79,7 @@ export const getFieldsFromSchema = (schema: z.ZodTypeAny): FieldValues[] => {
 
 
 export const getNestedSchema = (schema: z.ZodTypeAny, path: string) => {
-    return get(schema._def.shape(), path)
+    return get((schema as any).shape, path)
 }
 
 export const zodFieldResolver = <T extends z.ZodTypeAny>(schema: T) => {
@@ -106,10 +115,10 @@ export const zodParseMeta = (meta: string) => {
  * @link https://github.com/colinhacks/zod/discussions/1953#discussioncomment-4811588
  * @param schema
  */
-export function getZodDefaults<Schema extends z.AnyZodObject>(schema: Schema) {
+export function getZodDefaults<Schema extends z.ZodObject<any>>(schema: Schema) {
     return Object.fromEntries(
         Object.entries(schema.shape).map(([key, value]) => {
-            if (value instanceof z.ZodDefault) return [key, value._def.defaultValue()]
+            if (value instanceof z.ZodDefault) return [key, value.def.defaultValue]
             return [key, undefined]
         }),
     )
@@ -118,10 +127,10 @@ export function getZodDefaults<Schema extends z.AnyZodObject>(schema: Schema) {
 /**
  * @param schema
  */
-export function getZodDescriptions<Schema extends z.AnyZodObject>(schema: Schema) {
+export function getZodDescriptions<Schema extends z.ZodObject<any>>(schema: Schema) {
     return Object.fromEntries(
         Object.entries(schema.shape).map(([key, value]) => {
-            return [key, (value as any)._def.description ?? undefined]
+            return [key, (value as any).description ?? (value as any)._def?.description ?? undefined]
         }),
     )
 }
@@ -134,7 +143,7 @@ export function getZodDescriptions<Schema extends z.AnyZodObject>(schema: Schema
  */
 export function getZodParsedDescription<T extends {
     [p: string]: any
-}>(schema: z.AnyZodObject, key: string): T | undefined {
+}>(schema: z.ZodObject<any>, key: string): T | undefined {
     const obj = getZodDescriptions(schema)
     const parsedDescription: any = (typeof obj[key as keyof typeof obj] === "string" || obj[key as keyof typeof obj] instanceof String) ? JSON.parse(
         obj[key as keyof typeof obj]) : undefined

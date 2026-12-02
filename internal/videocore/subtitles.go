@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"seanime/internal/mkvparser"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"strings"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 )
 
 func (vc *VideoCore) FetchAndConvertSubsTo(url string, to int) (string, error) {
-	client := req.C()
+	client := req.C().SetProxy(netproxy.Func)
 	client.SetTimeout(30 * time.Second)
 	resp := client.Get(url).Do()
 

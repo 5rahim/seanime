@@ -18,6 +18,7 @@ import React, { useMemo, useState } from "react"
 import { AiOutlineExclamationCircle } from "react-icons/ai"
 import { BiListCheck, BiPlus, BiTrash } from "react-icons/bi"
 import { toast } from "sonner"
+import { z } from "zod"
 
 const superUpdateSchema = defineSchema(({ z }) => z.object({
     searchText: z.string(),
@@ -29,7 +30,7 @@ const superUpdateSchema = defineSchema(({ z }) => z.object({
     editMetadata: z.boolean().default(false),
 }))
 
-type SuperUpdateFormData = typeof superUpdateSchema._type
+type SuperUpdateFormData = z.infer<typeof superUpdateSchema>
 
 type MetadataEditType = "episode" | "anidb" | "type"
 

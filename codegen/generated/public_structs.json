@@ -30289,6 +30289,17 @@
         "required": false,
         "public": false,
         "comments": []
+      },
+      {
+        "name": "settingsMu",
+        "jsonName": "settingsMu",
+        "goType": "sync.Mutex",
+        "typescriptType": "Mutex",
+        "usedTypescriptType": "Mutex",
+        "usedStructName": "sync.Mutex",
+        "required": false,
+        "public": false,
+        "comments": []
       }
     ],
     "comments": []
@@ -30619,12 +30630,42 @@
         "required": false,
         "public": true,
         "comments": []
+      },
+      {
+        "name": "App",
+        "jsonName": "app",
+        "goType": "AppSettings",
+        "typescriptType": "Models_AppSettings",
+        "usedTypescriptType": "Models_AppSettings",
+        "usedStructName": "models.AppSettings",
+        "required": false,
+        "public": true,
+        "comments": []
       }
     ],
     "comments": [],
     "embeddedStructNames": [
       "models.BaseModel"
     ]
+  },
+  {
+    "filepath": "../internal/database/models/models.go",
+    "filename": "models.go",
+    "name": "AppSettings",
+    "formattedName": "Models_AppSettings",
+    "package": "models",
+    "fields": [
+      {
+        "name": "Proxy",
+        "jsonName": "proxy",
+        "goType": "string",
+        "typescriptType": "string",
+        "required": true,
+        "public": true,
+        "comments": []
+      }
+    ],
+    "comments": []
   },
   {
     "filepath": "../internal/database/models/models.go",
@@ -31109,6 +31150,17 @@
         "jsonName": "mangaLocalSourceDirectory",
         "goType": "string",
         "typescriptType": "string",
+        "required": true,
+        "public": true,
+        "comments": []
+      },
+      {
+        "name": "LocalSourceDirectories",
+        "jsonName": "mangaLocalSourceDirectories",
+        "goType": "LibraryPaths",
+        "typescriptType": "Models_LibraryPaths",
+        "usedTypescriptType": "Models_LibraryPaths",
+        "usedStructName": "models.LibraryPaths",
         "required": true,
         "public": true,
         "comments": []
@@ -61569,14 +61621,14 @@
     "package": "manga_providers",
     "fields": [
       {
-        "name": "dir",
-        "jsonName": "dir",
-        "goType": "string",
-        "typescriptType": "string",
-        "required": true,
+        "name": "dirs",
+        "jsonName": "dirs",
+        "goType": "[]string",
+        "typescriptType": "Array\u003cstring\u003e",
+        "required": false,
         "public": false,
         "comments": [
-          " Directory to scan for manga"
+          " Directories to scan for manga"
         ]
       },
       {
@@ -68117,6 +68169,15 @@
       {
         "name": "Path",
         "jsonName": "Path",
+        "goType": "string",
+        "typescriptType": "string",
+        "required": true,
+        "public": true,
+        "comments": []
+      },
+      {
+        "name": "Hash",
+        "jsonName": "Hash",
         "goType": "string",
         "typescriptType": "string",
         "required": true,

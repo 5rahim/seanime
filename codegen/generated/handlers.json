@@ -2848,6 +2848,28 @@
     }
   },
   {
+    "name": "directorySelectorAllowed",
+    "trimmedName": "directorySelectorAllowed",
+    "comments": [
+      "directorySelectorAllowed limits filesystem browsing to local clients, password-protected",
+      "servers, or paths under a configured root so it cannot be used for LAN reconnaissance.",
+      ""
+    ],
+    "filepath": "internal/handlers/directory_selector.go",
+    "filename": "directory_selector.go",
+    "api": {
+      "summary": "",
+      "descriptions": [],
+      "endpoint": "",
+      "methods": null,
+      "params": [],
+      "bodyFields": [],
+      "returns": "bool",
+      "returnGoType": "bool",
+      "returnTypescriptType": "boolean"
+    }
+  },
+  {
     "name": "HandleDirectorySelector",
     "trimmedName": "DirectorySelector",
     "comments": [
@@ -10416,6 +10438,15 @@
           "descriptions": []
         },
         {
+          "name": "App",
+          "jsonName": "app",
+          "goType": "models.AppSettings",
+          "usedStructType": "models.AppSettings",
+          "typescriptType": "Models_AppSettings",
+          "required": true,
+          "descriptions": []
+        },
+        {
           "name": "EnableTranscode",
           "jsonName": "enableTranscode",
           "goType": "bool",
@@ -10553,6 +10584,15 @@
           "goType": "models.NakamaSettings",
           "usedStructType": "models.NakamaSettings",
           "typescriptType": "Models_NakamaSettings",
+          "required": true,
+          "descriptions": []
+        },
+        {
+          "name": "App",
+          "jsonName": "app",
+          "goType": "models.AppSettings",
+          "usedStructType": "models.AppSettings",
+          "typescriptType": "Models_AppSettings",
           "required": true,
           "descriptions": []
         }
@@ -10734,6 +10774,28 @@
           "descriptions": []
         }
       ],
+      "returns": "bool",
+      "returnGoType": "bool",
+      "returnTypescriptType": "boolean"
+    }
+  },
+  {
+    "name": "normalizePatchedSettings",
+    "trimmedName": "normalizePatchedSettings",
+    "comments": [
+      "normalizePatchedSettings applies the same validation and normalization as a full save",
+      "to a single-path settings patch.",
+      ""
+    ],
+    "filepath": "internal/handlers/settings.go",
+    "filename": "settings.go",
+    "api": {
+      "summary": "",
+      "descriptions": [],
+      "endpoint": "",
+      "methods": null,
+      "params": [],
+      "bodyFields": [],
       "returns": "bool",
       "returnGoType": "bool",
       "returnTypescriptType": "boolean"

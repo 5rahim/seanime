@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"seanime/internal/util"
+	"time"
 )
 
 var (
@@ -276,12 +278,20 @@ func (u *Updater) downloadAsset(assetUrl, dest string) (fp string, err error) {
 
 	fp = u.getFilePath(assetUrl, dest)
 
-	// Get the data
-	client := u.client
-	if client == nil {
-		client = http.DefaultClient
+	// Get the data. Large archives can take far longer than the update-check
+	// timeout, so downloads use their own client and a generous deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+
+	client := &http.Client{}
+	if u.client != nil {
+		client.Transport = u.client.Transport
 	}
-	resp, err := client.Get(assetUrl)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetUrl, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}

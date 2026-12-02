@@ -699,6 +699,11 @@ func (d *DOMManager) assignDOMElementMethods(elementObj *goja.Object, elementId 
 			d.throwAndUnload(ScriptManipulationError)
 		}
 
+		// Style attributes can smuggle script-bearing URLs past the value check.
+		if strings.EqualFold(name, "style") && containsDangerousCSS(value) && !d.unsafeScriptManipulation {
+			d.throwAndUnload(ScriptManipulationError)
+		}
+
 		d.setElementAttribute(elementId, name, value)
 	})
 

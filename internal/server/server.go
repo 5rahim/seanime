@@ -44,9 +44,14 @@ appLoop:
 			// Print the header
 			core.PrintHeader()
 
+			if flags.IsDesktopSidecar {
+				log.Error().Msg("self-update is not supported for the desktop sidecar; ignoring")
+				break appLoop
+			}
+
 			// Run the self-updater
-			err := selfupdater.Run()
-			if err != nil {
+			if err := selfupdater.Run(); err != nil {
+				log.Error().Err(err).Msg("self-update failed")
 			}
 
 			log.Log().Msg("Shutting down in 10 seconds...")

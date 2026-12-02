@@ -2,7 +2,6 @@ package updater
 
 import (
 	"io"
-	"net/http"
 	"runtime"
 	"seanime/internal/constants"
 	"seanime/internal/database/models"
@@ -106,15 +105,13 @@ func (u *Updater) GetAnnouncements(version string, platform string, settings *mo
 		filteredAnnouncements = append(filteredAnnouncements, announcement)
 	}
 
-	u.announcements = filteredAnnouncements
-
-	return u.announcements
+	return filteredAnnouncements
 }
 
 func (u *Updater) FetchAnnouncements() []Announcement {
 	var announcements []Announcement
 
-	response, err := http.Get(constants.AnnouncementURL)
+	response, err := u.client.Get(constants.AnnouncementURL)
 	if err != nil {
 		u.logger.Error().Err(err).Msgf("updater: Failed to get announcements")
 		return announcements

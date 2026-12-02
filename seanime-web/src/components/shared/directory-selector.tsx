@@ -48,6 +48,7 @@ export const DirectorySelector = React.memo(React.forwardRef<HTMLInputElement, D
     const selectorState = useBoolean(false)
     const prevState = React.useRef<string>(input)
     const currentState = React.useRef<string>(input)
+    const resolvedInput = React.useRef<string>("")
 
     const setInput = React.useCallback((newInput: string) => {
         setInputRaw(sanitizePath(newInput))
@@ -88,8 +89,14 @@ export const DirectorySelector = React.memo(React.forwardRef<HTMLInputElement, D
         // }
     }, [debouncedInput, data])
 
+    useUpdateEffect(() => {
+        if (data) {
+            resolvedInput.current = input
+        }
+    }, [data])
+
     const checkDirectoryExists = React.useCallback(() => {
-        if (!isLoading && data && shouldExist && !data.exists && input.length > 0) {
+        if (!isLoading && data && shouldExist && !data.exists && input.length > 0 && input === resolvedInput.current) {
             React.startTransition(() => {
                 setInputRaw("")
             })

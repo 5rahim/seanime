@@ -24,6 +24,7 @@ import type {
     Manga_MangaSourceRefreshMode,
     Mediastream_StreamType,
     Models_AnilistSettings,
+    Models_AppSettings,
     Models_DebridSettings,
     Models_DiscordSettings,
     Models_DummyDebridSettings,
@@ -1876,6 +1877,7 @@ export type GettingStarted_Variables = {
     manga: Models_MangaSettings
     notifications: Models_NotificationSettings
     nakama: Models_NakamaSettings
+    app: Models_AppSettings
     enableTranscode: boolean
     enableTorrentStreaming: boolean
     debridProvider: string
@@ -1898,6 +1900,7 @@ export type SaveSettings_Variables = {
     manga: Models_MangaSettings
     notifications: Models_NotificationSettings
     nakama: Models_NakamaSettings
+    app: Models_AppSettings
 }
 
 /**

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"seanime/internal/events"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"strings"
 	"time"
 
@@ -39,6 +40,19 @@ type (
 )
 
 func New(currVersion string, logger *zerolog.Logger, wsEventManager events.WSEventManagerInterface) *Updater {
+	transport := &http.Transport{
+		Proxy:                 netproxy.Func,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = t.Clone()
+		transport.Proxy = netproxy.Func
+	}
+
 	ret := &Updater{
 		CurrentVersion:      currVersion,
 		hasCheckedForUpdate: false,
@@ -47,7 +61,8 @@ func New(currVersion string, logger *zerolog.Logger, wsEventManager events.WSEve
 
 		logger: logger,
 		client: &http.Client{
-			Timeout: time.Second * 10,
+			Timeout:   time.Second * 10,
+			Transport: transport,
 		},
 		wsEventManager: mo.None[events.WSEventManagerInterface](),
 	}

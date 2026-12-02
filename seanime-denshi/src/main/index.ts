@@ -865,6 +865,19 @@ function showEditableContextMenu(webContents: Electron.WebContents, params: Elec
     })
 }
 
+// Only the app's own origin may replace the main renderer. Any other scheme
+// (data:, file:, javascript:, ...) would inherit the preload IPC bridge.
+function isInternalAppURL(rawURL: string): boolean {
+    try {
+        const parsed = new URL(rawURL)
+        if (parsed.protocol === "app:") return true
+        return _development && parsed.protocol === "http:" && parsed.hostname === "127.0.0.1" && parsed.port === "43210"
+    }
+    catch {
+        return false
+    }
+}
+
 function createMainWindow() {
     logStartupEvent("Creating main window")
     mainWindowStartupReady = false
@@ -878,8 +891,8 @@ function createMainWindow() {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            sandbox: false,
-            preload: path.join(app.getAppPath(), "src/preload.mjs"),
+            sandbox: true,
+            preload: path.join(app.getAppPath(), "dist/main/preload.cjs"),
             webSecurity: true,
             allowRunningInsecureContent: true,
             enableBlinkFeatures: "FontAccess, AudioVideoTracks",
@@ -997,33 +1010,24 @@ function createMainWindow() {
     })
 
 
-    win.webContents.setWindowOpenHandler(({ frameName, url }: Electron.HandlerDetails) => {
+    win.webContents.setWindowOpenHandler(({ url }: Electron.HandlerDetails) => {
         // Allow DocumentPictureInPicture window requests which use about:blank
         if (url === "about:blank") {
             return { action: "allow" }
         }
-        // Open external links in the default browser
-        if (url.startsWith("http://") || url.startsWith("https://")) {
-            shell.openExternal(url)
-            return { action: "deny" }
-        }
-        // // Allow other URLs to open in the app
-        // return {action: 'allow'};
-
-        // For internal app:// (or file://) links, do not spawn a new renderer,
-        // navigate the main window (or the opener) so it remains a single renderer.
-        try {
-            const openerId = Number.parseInt(frameName, 10)
-            const opener = (!Number.isNaN(openerId) ? webContents.fromId(openerId) : null) || win.webContents
-            // load in mainWindow instead of spawning new window
+        // Internal app links replace the main renderer instead of spawning a new one.
+        if (isInternalAppURL(url)) {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.loadURL(url)
             }
+            return { action: "deny" }
         }
-        catch (e) {
-            logger.window.warn("Failed to route internal window URL", formatError(e))
+        // External links open in the default browser.
+        if (/^https?:\/\//i.test(url)) {
+            shell.openExternal(url)
+            return { action: "deny" }
         }
-
+        logger.window.warn("Blocked window open to unsupported URL", url)
         return { action: "deny" }
     })
 
@@ -1208,6 +1212,12 @@ app.whenReady().then(async () => {
         currentUpdateChannel = fallback
     }
 
+    // Set UPDATES_URL=off (or DISABLE_AUTO_UPDATE=1) for repacked builds so an
+    // official release cannot overwrite a custom server binary on quit.
+    const autoUpdatesDisabled =
+        process.env.UPDATES_URL === "off" ||
+        ["1", "true"].includes((process.env.DISABLE_AUTO_UPDATE ?? "").toLowerCase())
+
     const updateConfig = {
         provider: "generic" as const,
         url: DEFAULT_UPDATE_FEED_URL,
@@ -1230,10 +1240,17 @@ app.whenReady().then(async () => {
         updateConfig.url = normalizeUpdateFeedURL(process.env.UPDATES_URL, updateConfig.url)
     }
 
-    autoUpdater.setFeedURL(updateConfig as any)
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
-    autoUpdater.disableWebInstaller = true
+    if (!autoUpdatesDisabled) {
+        autoUpdater.setFeedURL(updateConfig as any)
+        autoUpdater.autoDownload = true
+        // Never replace the app silently on quit; the user must confirm the install.
+        autoUpdater.autoInstallOnAppQuit = false
+        autoUpdater.disableWebInstaller = true
+    } else {
+        autoUpdater.autoDownload = false
+        autoUpdater.autoInstallOnAppQuit = false
+        logger.updater.info("Auto-updates disabled for this build")
+    }
 
     if (!_development && (process.platform === "darwin" || process.platform === "win32")) {
         app.setLoginItemSettings({
@@ -1255,6 +1272,9 @@ app.whenReady().then(async () => {
 
     // Setup IPC handlers for update functions
     ipcMain.handle("check-for-updates", async () => {
+        if (autoUpdatesDisabled) {
+            return { updateAvailable: false, updateInfo: undefined, updateDownloaded: false }
+        }
         try {
             logger.updater.info("Manual update check requested")
             const result = await autoUpdater.checkForUpdates()
@@ -1271,6 +1291,9 @@ app.whenReady().then(async () => {
     })
 
     ipcMain.handle("install-update", async () => {
+        if (autoUpdatesDisabled) {
+            throw new Error("Auto-updates are disabled for this build")
+        }
         try {
             if (!updateDownloaded) {
                 logger.updater.info("Install requested before download completed; starting download")
@@ -1317,7 +1340,9 @@ app.whenReady().then(async () => {
         await launchSeanimeServer(false)
         logStartupEvent("Server launched successfully")
         // Check for updates only after server launch and main window setup is successful
-        autoUpdater.checkForUpdatesAndNotify()
+        if (!autoUpdatesDisabled) {
+            autoUpdater.checkForUpdatesAndNotify()
+        }
     }
     catch (error) {
         logger.startup.error("Server launch failed", formatError(error))
@@ -1494,6 +1519,10 @@ app.whenReady().then(async () => {
         ipcMain.handle("denshi:allowWebviewOrigin", (_: Electron.IpcMainInvokeEvent, origin: string) => {
             try {
                 const parsed = new URL(origin)
+                if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+                    logger.settings.warn("Rejected non-web webview origin", parsed.protocol)
+                    return false
+                }
                 allowedWebviewOrigins.add(parsed.origin)
                 logger.settings.info("Allowed webview origin", parsed.origin)
                 return true

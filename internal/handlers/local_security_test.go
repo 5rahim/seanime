@@ -244,14 +244,14 @@ func TestCanAccessLocalServer(t *testing.T) {
 			name:       "rejects passwordless spoofed local host without local client boundary",
 			reqHost:    "127.0.0.1:43211",
 			remoteAddr: "203.0.113.10:51111",
-			want:       true,
+			want:       false,
 		},
 		{
 			name:       "rejects passwordless spoofed trusted local origin without local client boundary",
 			origin:     "http://127.0.0.1:43211",
 			reqHost:    "127.0.0.1:43211",
 			remoteAddr: "203.0.113.10:51111",
-			want:       true,
+			want:       false,
 		},
 		{
 			name:       "rejects passwordless spoofed local host in hardened mode",

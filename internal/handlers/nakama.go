@@ -13,6 +13,7 @@ import (
 	"seanime/internal/library/anime"
 	"seanime/internal/nakama"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"strconv"
 	"strings"
 	"time"
@@ -313,6 +314,7 @@ func (h *Handler) HandleNakamaHostTorrentstreamServeStream(c echo.Context) error
 
 var videoProxyClient = &http.Client{
 	Transport: &http.Transport{
+		Proxy:               netproxy.Func,
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 10,
 		IdleConnTimeout:     90 * time.Second,
@@ -535,6 +537,7 @@ func (h *Handler) HandleNakamaProxyStream(c echo.Context) error {
 
 	client := &http.Client{
 		Transport: &http.Transport{
+			Proxy:               netproxy.Func,
 			MaxIdleConns:        10,
 			MaxIdleConnsPerHost: 2,
 			IdleConnTimeout:     30 * time.Second,

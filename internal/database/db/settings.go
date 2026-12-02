@@ -1,6 +1,8 @@
 package db
 
 import (
+	"encoding/json"
+	"errors"
 	"seanime/internal/database/models"
 	"seanime/internal/util"
 	"strings"
@@ -11,13 +13,47 @@ import (
 var CurrSettings *models.Settings
 
 func (db *Database) UpsertSettings(settings *models.Settings) (*models.Settings, error) {
-	if settings != nil && settings.Torrent != nil {
-		settings.Torrent.QBittorrentHost = strings.TrimSpace(strings.Trim(settings.Torrent.QBittorrentHost, "\""))
-		settings.Torrent.TransmissionHost = strings.TrimSpace(strings.Trim(settings.Torrent.TransmissionHost, "\""))
-		settings.Torrent.QBittorrentPath = strings.TrimSpace(strings.Trim(settings.Torrent.QBittorrentPath, "\""))
-		settings.Torrent.TransmissionPath = strings.TrimSpace(strings.Trim(settings.Torrent.TransmissionPath, "\""))
+	db.settingsMu.Lock()
+	defer db.settingsMu.Unlock()
+	return db.upsertSettingsLocked(settings)
+}
+
+// UpdateSettings serializes a read-modify-write of the settings singleton so
+// concurrent writers cannot silently revert each other's changes.
+func (db *Database) UpdateSettings(mutator func(*models.Settings) error) (*models.Settings, error) {
+	db.settingsMu.Lock()
+	defer db.settingsMu.Unlock()
+
+	current, err := db.getSettingsLocked()
+	if err != nil {
+		return nil, err
 	}
+	next := CloneSettings(current)
+	if next == nil {
+		next = current
+	}
+	if err := mutator(next); err != nil {
+		return nil, err
+	}
+	return db.upsertSettingsLocked(next)
+}
+
+func (db *Database) upsertSettingsLocked(settings *models.Settings) (*models.Settings, error) {
+	if settings == nil {
+		return nil, errors.New("settings is nil")
+	}
+
 	dbSettings := CloneSettings(settings)
+	if dbSettings == nil {
+		return nil, errors.New("failed to clone settings")
+	}
+
+	if dbSettings.Torrent != nil {
+		dbSettings.Torrent.QBittorrentHost = strings.TrimSpace(strings.Trim(dbSettings.Torrent.QBittorrentHost, "\""))
+		dbSettings.Torrent.TransmissionHost = strings.TrimSpace(strings.Trim(dbSettings.Torrent.TransmissionHost, "\""))
+		dbSettings.Torrent.QBittorrentPath = strings.TrimSpace(strings.Trim(dbSettings.Torrent.QBittorrentPath, "\""))
+		dbSettings.Torrent.TransmissionPath = strings.TrimSpace(strings.Trim(dbSettings.Torrent.TransmissionPath, "\""))
+	}
 	VirtualizeSettingsPaths(dbSettings)
 
 	err := db.gormdb.Clauses(clause.OnConflict{
@@ -30,17 +66,23 @@ func (db *Database) UpsertSettings(settings *models.Settings) (*models.Settings,
 		return nil, err
 	}
 
-	ResolveSettingsPathsPhysical(settings)
-	CurrSettings = settings
+	ResolveSettingsPathsPhysical(dbSettings)
+	CurrSettings = dbSettings
 
 	db.Logger.Debug().Msg("db: Settings saved")
-	return settings, nil
+	return CloneSettings(dbSettings), nil
 }
 
 func (db *Database) GetSettings() (*models.Settings, error) {
+	db.settingsMu.Lock()
+	defer db.settingsMu.Unlock()
+	return db.getSettingsLocked()
+}
+
+func (db *Database) getSettingsLocked() (*models.Settings, error) {
 
 	if CurrSettings != nil {
-		return CurrSettings, nil
+		return CloneSettings(CurrSettings), nil
 	}
 
 	var settings models.Settings
@@ -53,7 +95,7 @@ func (db *Database) GetSettings() (*models.Settings, error) {
 	ResolveSettingsPathsPhysical(&settings)
 
 	CurrSettings = &settings
-	return &settings, nil
+	return CloneSettings(CurrSettings), nil
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -272,6 +314,9 @@ func ResolveSettingsPathsPhysical(settings *models.Settings) {
 	}
 	if settings.Manga != nil {
 		settings.Manga.LocalSourceDirectory = util.ResolvePhysicalPath(settings.Manga.LocalSourceDirectory)
+		for i, p := range settings.Manga.LocalSourceDirectories {
+			settings.Manga.LocalSourceDirectories[i] = util.ResolvePhysicalPath(p)
+		}
 	}
 }
 
@@ -287,6 +332,9 @@ func VirtualizeSettingsPaths(settings *models.Settings) {
 	}
 	if settings.Manga != nil {
 		settings.Manga.LocalSourceDirectory = util.ResolveVirtualPath(settings.Manga.LocalSourceDirectory)
+		for i, p := range settings.Manga.LocalSourceDirectories {
+			settings.Manga.LocalSourceDirectories[i] = util.ResolveVirtualPath(p)
+		}
 	}
 }
 
@@ -295,17 +343,13 @@ func CloneSettings(settings *models.Settings) *models.Settings {
 		return nil
 	}
 	clone := *settings
-	if settings.Library != nil {
-		lib := *settings.Library
-		if settings.Library.LibraryPaths != nil {
-			lib.LibraryPaths = append([]string{}, settings.Library.LibraryPaths...)
-		} else {
-			lib.LibraryPaths = []string{}
-		}
-		clone.Library = &lib
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return &clone
 	}
-	if settings.Manga != nil {
-		clone.Manga = new(*settings.Manga)
+	var deep models.Settings
+	if err := json.Unmarshal(data, &deep); err != nil {
+		return &clone
 	}
-	return &clone
+	return &deep
 }

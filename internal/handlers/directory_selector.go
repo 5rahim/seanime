@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"seanime/internal/util"
@@ -8,6 +9,47 @@ import (
 
 	"github.com/labstack/echo/v4"
 )
+
+// directorySelectorAllowed limits filesystem browsing to local clients, password-protected
+// servers, or paths under a configured root so it cannot be used for LAN reconnaissance.
+func (h *Handler) directorySelectorAllowed(c echo.Context, path string) bool {
+	if h == nil || h.App == nil {
+		return false
+	}
+	if h.App.Config != nil && h.App.Config.Server.Password != "" {
+		return true
+	}
+	if isTrustedLocalClient(createRequestBoundaryView(c.Request())) {
+		return true
+	}
+
+	var roots []string
+	if h.App.Config != nil {
+		roots = append(roots, h.App.Config.Data.AppDataDir, h.App.Config.Manga.DownloadDir)
+	}
+	if settings, err := h.App.Database.GetSettings(); err == nil && settings != nil {
+		if settings.Library != nil {
+			roots = append(roots, settings.Library.GetLibraryPaths()...)
+		}
+		if settings.Manga != nil {
+			roots = append(roots, settings.Manga.LocalSourceDirectory)
+			roots = append(roots, settings.Manga.LocalSourceDirectories...)
+		}
+		if settings.MediaPlayer != nil && settings.MediaPlayer.ScreenshotDir != "" {
+			roots = append(roots, settings.MediaPlayer.ScreenshotDir)
+		}
+	}
+
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		if util.IsSameDir(path, root) || util.IsFileUnderDir(path, root) {
+			return true
+		}
+	}
+	return false
+}
 
 type DirectoryInfo struct {
 	FullPath   string `json:"fullPath"`
@@ -47,6 +89,9 @@ func (h *Handler) HandleDirectorySelector(c echo.Context) error {
 
 	input := filepath.ToSlash(filepath.Clean(request.Input))
 	actualInput := util.ResolvePhysicalPath(input)
+	if !h.directorySelectorAllowed(c, actualInput) {
+		return h.RespondWithStatusError(c, echo.ErrForbidden.Code, fmt.Errorf("directory browsing is restricted to local requests or configured roots"))
+	}
 	directoryExists, err := checkDirectoryExists(actualInput)
 	if err != nil {
 		return h.RespondWithError(c, err)

@@ -15,6 +15,7 @@ import (
 	"seanime/internal/platforms/platform"
 	"seanime/internal/torrentstream"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"seanime/internal/util/result"
 	"strings"
 	"sync"
@@ -232,7 +233,7 @@ func NewManager(opts *NewManagerOptions) *Manager {
 		cancel:                  cancel,
 		messageHandlers:         make(map[MessageType]func(*Message, string) error),
 		cleanups:                make([]func(), 0),
-		reqClient:               req.C(),
+		reqClient:               req.C().SetProxy(netproxy.Func),
 		serverHost:              opts.ServerHost,
 		serverPort:              opts.ServerPort,
 		settings:                &models.NakamaSettings{},

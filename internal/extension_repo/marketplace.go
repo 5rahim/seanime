@@ -3,8 +3,10 @@ package extension_repo
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"seanime/internal/constants"
 	"seanime/internal/extension"
+	"seanime/internal/security"
 	"seanime/internal/util"
 
 	"github.com/goccy/go-json"
@@ -23,7 +25,21 @@ func (r *Repository) GetMarketplaceExtensions(url string) (extensions []*extensi
 }
 
 func (r *Repository) getMarketplaceExtensions(url string) (extensions []*extension.Extension, err error) {
-	resp, err := r.client.Get(url)
+	client := r.client
+	if client != nil {
+		c := *client
+		c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if err := security.ValidateOutboundUrlAlways(req.URL.String()); err != nil {
+				return err
+			}
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after 10 redirects")
+			}
+			return nil
+		}
+		client = &c
+	}
+	resp, err := client.Get(url)
 	if err != nil {
 		r.logger.Error().Err(err).Msgf("marketplace: Failed to get marketplace extension: %s", url)
 		return nil, fmt.Errorf("failed to get marketplace extension: %s", url)

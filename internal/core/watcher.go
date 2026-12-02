@@ -60,6 +60,7 @@ func (a *App) initLibraryWatcher(paths []string) {
 		LibraryPaths: paths,
 	})
 	if err != nil {
+		_ = watcher.Watcher.Close()
 		a.Logger.Error().Err(err).Msg("app: Failed to watch library files")
 		return
 	}

@@ -563,7 +563,7 @@ func (h *Handler) HandleGetMarketplaceExtensions(c echo.Context) error {
 	if targetMarketplaceUrl == "" {
 		targetMarketplaceUrl = constants.DefaultExtensionMarketplaceURL
 	}
-	if err := security.ValidateOutboundUrl(targetMarketplaceUrl); err != nil {
+	if err := security.ValidateOutboundUrlAlways(targetMarketplaceUrl); err != nil {
 		return h.RespondWithStatusError(c, echo.ErrForbidden.Code, err)
 	}
 

@@ -79,8 +79,10 @@ func NewRepository(opts *NewRepositoryOptions) *Repository {
 
 func (r *Repository) SetSettings(settings *models.Settings) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.settings = settings
+	r.mu.Unlock()
+
+	r.applyLocalSourceDirectories()
 }
 
 func (r *Repository) RemoveProvider(id string) {

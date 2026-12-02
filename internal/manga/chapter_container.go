@@ -32,6 +32,33 @@ type (
 	}
 )
 
+func (r *Repository) setLocalSourceDirectories(localProvider *manga_providers.Local) {
+	if r.settings == nil || r.settings.Manga == nil {
+		return
+	}
+	dirs := make([]string, 0, 1+len(r.settings.Manga.LocalSourceDirectories))
+	if r.settings.Manga.LocalSourceDirectory != "" {
+		dirs = append(dirs, r.settings.Manga.LocalSourceDirectory)
+	}
+	dirs = append(dirs, r.settings.Manga.LocalSourceDirectories...)
+	if len(dirs) == 0 {
+		return
+	}
+	localProvider.SetSourceDirectories(dirs)
+}
+
+func (r *Repository) applyLocalSourceDirectories() {
+	providerExtension, ok := extension.GetExtension[extension.MangaProviderExtension](r.extensionBankRef.Get(), manga_providers.LocalProvider)
+	if !ok {
+		return
+	}
+	localProvider, ok := providerExtension.GetProvider().(*manga_providers.Local)
+	if !ok {
+		return
+	}
+	r.setLocalSourceDirectories(localProvider)
+}
+
 func getMangaChapterContainerCacheKey(provider string, mediaId int) string {
 	return fmt.Sprintf("%s$%d", provider, mediaId)
 }
@@ -65,9 +92,9 @@ func (r *Repository) GetMangaChapterContainer(opts *GetMangaChapterContainerOpti
 	// DEVNOTE: Local chapters can be cached
 	localProvider, isLocalProvider := providerExtension.GetProvider().(*manga_providers.Local)
 
-	// Set the source directory for local provider
-	if isLocalProvider && r.settings.Manga.LocalSourceDirectory != "" {
-		localProvider.SetSourceDirectory(r.settings.Manga.LocalSourceDirectory)
+	// Set the source directories for local provider
+	if isLocalProvider {
+		r.setLocalSourceDirectories(localProvider)
 	}
 
 	r.logger.Trace().

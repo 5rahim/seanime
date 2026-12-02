@@ -14,6 +14,7 @@ import (
 	"seanime/internal/constants"
 	"seanime/internal/events"
 	"seanime/internal/extension"
+	"seanime/internal/security"
 	"seanime/internal/util"
 	"seanime/internal/util/filecache"
 	"strings"
@@ -29,6 +30,22 @@ import (
 // External extensions
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// validatedHTTPClient rejects redirects that resolve to private network addresses.
+// Initial request URLs are validated by the caller.
+func validatedHTTPClient() *http.Client {
+	return &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after 10 redirects")
+			}
+			if err := security.ValidateOutboundUrlAlways(req.URL.String()); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+}
+
 func (r *Repository) FetchExternalExtensionData(manifestURI string) (*extension.Extension, error) {
 	return r.fetchExternalExtensionData(manifestURI)
 }
@@ -37,8 +54,12 @@ func (r *Repository) FetchExternalExtensionData(manifestURI string) (*extension.
 // noPayloadDownload is an optional argument to skip downloading the payload from the payload URI if it exists (e.g when checking for updates)
 func (r *Repository) fetchExternalExtensionData(manifestURI string, noPayloadDownload ...bool) (*extension.Extension, error) {
 
+	if err := security.ValidateOutboundUrl(manifestURI); err != nil {
+		return nil, fmt.Errorf("manifest URI rejected, %w", err)
+	}
+
 	// Fetch the manifest file
-	client := &http.Client{}
+	client := validatedHTTPClient()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -96,10 +117,14 @@ func (r *Repository) fetchExternalExtensionData(manifestURI string, noPayloadDow
 
 func (r *Repository) downloadPayload(uri string) (string, error) {
 
+	if err := security.ValidateOutboundUrlAlways(uri); err != nil {
+		return "", fmt.Errorf("payload URI rejected, %w", err)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	client := &http.Client{}
+	client := validatedHTTPClient()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
@@ -208,7 +233,7 @@ func (r *Repository) InstallExternalExtensions(uriOrJson string, install bool) (
 	}
 
 	// Fetch the manifest file
-	client := &http.Client{}
+	client := validatedHTTPClient()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -225,6 +250,10 @@ func (r *Repository) InstallExternalExtensions(uriOrJson string, install bool) (
 		}
 
 	} else {
+
+		if err := security.ValidateOutboundUrl(uriOrJson); err != nil {
+			return nil, fmt.Errorf("repository URI rejected, %w", err)
+		}
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, uriOrJson, nil)
 		if err != nil {
@@ -299,6 +328,10 @@ func (r *Repository) InstallExternalExtensions(uriOrJson string, install bool) (
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 func (r *Repository) UninstallExternalExtension(id string) error {
+
+	if !isValidExtensionIDString(id) {
+		return fmt.Errorf("invalid extension id")
+	}
 
 	// Check if the extension exists
 	// Parse the ext

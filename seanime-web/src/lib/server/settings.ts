@@ -35,6 +35,7 @@ export const _gettingStartedSchema = z.object({
 })
 
 export const settingsSchema = z.object({
+    proxy: z.string().optional().default(""),
     libraryPath: z.string().optional().default(""),
     defaultPlayer: z.string(),
     torrentProvider: z.string().default(DEFAULT_TORRENT_PROVIDER),
@@ -79,6 +80,7 @@ export const settingsSchema = z.object({
     disableAnimeCardTrailers: z.boolean().optional().default(false),
     enableManga: z.boolean().optional().default(true),
     mangaLocalSourceDirectory: z.string().optional().default(""),
+    mangaLocalSourceDirectories: z.array(z.string()).optional().default([]),
     enableRichPresence: z.boolean().optional().default(false),
     enableAnimeRichPresence: z.boolean().optional().default(false),
     enableMangaRichPresence: z.boolean().optional().default(false),
@@ -144,6 +146,9 @@ export const settingsSchema = z.object({
 export const gettingStartedSchema = _gettingStartedSchema.extend(settingsSchema.shape)
 
 export const getDefaultSettings = (data: z.infer<typeof gettingStartedSchema>): GettingStarted_Variables => ({
+    app: {
+        proxy: data.proxy || "",
+    },
     library: {
         libraryPath: data.libraryPath,
         autoUpdateProgress: true,
@@ -191,6 +196,7 @@ export const getDefaultSettings = (data: z.infer<typeof gettingStartedSchema>): 
         defaultMangaProvider: "",
         mangaAutoUpdateProgress: false,
         mangaLocalSourceDirectory: "",
+        mangaLocalSourceDirectories: [],
     },
     mediaPlayer: {
         host: data.mediaPlayerHost,

@@ -134,6 +134,37 @@ func TestContainsDangerousCSS(t *testing.T) {
 	}
 }
 
+// Regression cases for the denylist bypass: every one must now be detected.
+func TestSanitizerBypassCases(t *testing.T) {
+	inputs := []string{
+		`<img src=x onpointerover=alert(1)>`,
+		`<img src=x onpointerdown=alert(1)>`,
+		`<img src=x ontoggle=alert(1)>`,
+		`<img src=x onwheel=alert(1)>`,
+		`<img src=x onfocusin=alert(1)>`,
+		"<img src=x onerror\n=alert(1)>",
+		"<img src=x onerror\t=alert(1)>",
+		"<img src=x onerror\r=alert(1)>",
+		`<svg><animate onbegin=alert(1) attributeName=x dur=1s>`,
+		`<iframe srcdoc="<script>alert(1)</script>">`,
+		`<a xlink:href="java&#115;cript:alert(1)">x</a>`,
+		"<a href=\"java\nscript:alert(1)\">x</a>",
+		`<a href="vbscript:msgbox(1)">x</a>`,
+		`<link rel=stylesheet href="data:text/css,x">`,
+	}
+	for _, in := range inputs {
+		if !containsDangerousHTML(in) {
+			t.Errorf("containsDangerousHTML(%q) = false, want true", in)
+		}
+	}
+
+	for _, name := range []string{"onpointerover", "ONFOCUS", "onbeforeinput", "srcdoc"} {
+		if !isDangerousAttribute(name) {
+			t.Errorf("isDangerousAttribute(%q) = false, want true", name)
+		}
+	}
+}
+
 // expect 0 allocs/op here
 func BenchmarkIsDangerousAttribute(b *testing.B) {
 	inputs := []string{"class", "onclick", "href", "ONCLICK", "data-test", "OnMouseOver"}

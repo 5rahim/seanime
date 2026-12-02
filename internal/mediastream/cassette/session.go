@@ -19,6 +19,7 @@ type Session struct {
 	err error
 
 	Path      string
+	Hash      string
 	Out       string
 	Keyframes *KeyframeIndex
 	Info      *videofile.MediaInfo
@@ -46,6 +47,7 @@ func NewSession(
 ) *Session {
 	s := &Session{
 		Path:     path,
+		Hash:     hash,
 		Out:      filepath.Join(settings.StreamDir, hash),
 		videos:   make(map[Quality]*Pipeline),
 		audios:   make(map[int32]*Pipeline),

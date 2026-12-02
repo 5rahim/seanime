@@ -3,6 +3,7 @@ package mediacore
 import (
 	"fmt"
 	"seanime/internal/util/limiter"
+	"seanime/internal/util/netproxy"
 	"seanime/internal/util/result"
 	"time"
 
@@ -77,7 +78,7 @@ func (is *InSight) FetchCharacters(malID int) ([]*InSightCharacter, error) {
 		return nil, fmt.Errorf("invalid malID: %d", malID)
 	}
 	is.rateLimiter.Wait()
-	resp, err := req.C().R().Get(fmt.Sprintf("https://api.tenrai.org/v1/anime/%d/characters", malID))
+	resp, err := req.C().SetProxy(netproxy.Func).R().Get(fmt.Sprintf("https://api.tenrai.org/v1/anime/%d/characters", malID))
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +104,7 @@ func (is *InSight) GetCharacterInfo(malID int) (*InSightCharacterDetails, error)
 		return cached, nil
 	}
 	is.rateLimiter.Wait()
-	resp, err := req.C().R().Get(fmt.Sprintf("https://api.tenrai.org/v1/characters/%d/full", malID))
+	resp, err := req.C().SetProxy(netproxy.Func).R().Get(fmt.Sprintf("https://api.tenrai.org/v1/characters/%d/full", malID))
 	if err != nil {
 		return nil, err
 	}

@@ -108,7 +108,8 @@ export const Form = <Schema extends z.ZodObject<z.ZodRawShape>>(props: FormProps
         delayError,
     }
 
-    form.resolver = zodResolver(schema)
+    // zod 4 input/output types differ; the resolver is valid at runtime.
+    form.resolver = zodResolver(schema) as any
 
     const methods = useForm(form)
     const { handleSubmit } = methods

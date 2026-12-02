@@ -88,6 +88,9 @@ func (h *Handler) strictFilesystemRoots() []string {
 			roots = appendStrictRoot(roots, root)
 		}
 		roots = appendStrictRoot(roots, h.App.Settings.GetManga().LocalSourceDirectory)
+		for _, root := range h.App.Settings.GetManga().LocalSourceDirectories {
+			roots = appendStrictRoot(roots, root)
+		}
 	}
 
 	if h.App.SecondarySettings.Torrentstream != nil {
@@ -175,16 +178,16 @@ func libraryRootsChanged(prev *models.LibrarySettings, next *models.LibrarySetti
 }
 
 func mangaSourceChanged(prev *models.MangaSettings, next *models.MangaSettings) bool {
-	prevPath := ""
-	nextPath := ""
+	var prevPaths []string
+	var nextPaths []string
 	if prev != nil {
-		prevPath = prev.LocalSourceDirectory
+		prevPaths = append([]string{prev.LocalSourceDirectory}, prev.LocalSourceDirectories...)
 	}
 	if next != nil {
-		nextPath = next.LocalSourceDirectory
+		nextPaths = append([]string{next.LocalSourceDirectory}, next.LocalSourceDirectories...)
 	}
 
-	return normalizeStrictPath(prevPath) != normalizeStrictPath(nextPath)
+	return !slices.Equal(normalizedDirectoryList(prevPaths), normalizedDirectoryList(nextPaths))
 }
 
 func mediastreamRootsChanged(prev *models.MediastreamSettings, next *models.MediastreamSettings) bool {

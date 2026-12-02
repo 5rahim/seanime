@@ -12,6 +12,7 @@ import (
 	"seanime/internal/mkvparser"
 	"seanime/internal/platforms/platform"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"seanime/internal/util/result"
 	"strings"
 	"sync"
@@ -1181,7 +1182,7 @@ func (vc *VideoCore) listenToClientEvents() {
 							}
 							var translated string
 							if payload.Src != nil && len(*payload.Src) > 0 {
-								client := req.C()
+								client := req.C().SetProxy(netproxy.Func)
 								client.SetTimeout(30 * time.Second)
 								resp := client.Get(*payload.Src).Do()
 

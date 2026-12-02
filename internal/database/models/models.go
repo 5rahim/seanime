@@ -58,6 +58,12 @@ type Settings struct {
 	Discord        *DiscordSettings        `gorm:"embedded" json:"discord"`
 	Notifications  *NotificationSettings   `gorm:"embedded" json:"notifications"`
 	Nakama         *NakamaSettings         `gorm:"embedded;embeddedPrefix:nakama_" json:"nakama"`
+	App            *AppSettings            `gorm:"embedded" json:"app"`
+}
+
+type AppSettings struct {
+	// Proxy is the HTTP/SOCKS5 proxy URL used for the app's outbound HTTP traffic. Empty disables it.
+	Proxy string `gorm:"column:app_proxy" json:"proxy"`
 }
 
 type AnilistSettings struct {
@@ -179,9 +185,10 @@ func (o IntSlice) Value() (driver.Value, error) {
 }
 
 type MangaSettings struct {
-	DefaultProvider      string `gorm:"column:default_manga_provider" json:"defaultMangaProvider"`
-	AutoUpdateProgress   bool   `gorm:"column:manga_auto_update_progress" json:"mangaAutoUpdateProgress"`
-	LocalSourceDirectory string `gorm:"column:manga_local_source_directory" json:"mangaLocalSourceDirectory"`
+	DefaultProvider        string       `gorm:"column:default_manga_provider" json:"defaultMangaProvider"`
+	AutoUpdateProgress     bool         `gorm:"column:manga_auto_update_progress" json:"mangaAutoUpdateProgress"`
+	LocalSourceDirectory   string       `gorm:"column:manga_local_source_directory" json:"mangaLocalSourceDirectory"`
+	LocalSourceDirectories LibraryPaths `gorm:"column:manga_local_source_directories;type:text" json:"mangaLocalSourceDirectories"`
 }
 
 type MediaPlayerSettings struct {

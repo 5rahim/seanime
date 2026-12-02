@@ -119,6 +119,13 @@ export function MangaSettings(props: MangaSettingsProps) {
                     label="Local Source Directory"
                     help="Directory where your manga is stored. This is only used by the local manga provider."
                 />
+
+                <Field.MultiDirectorySelector
+                    name="mangaLocalSourceDirectories"
+                    label="Additional local source directories"
+                    help="Include additional directory paths if your manga is spread across multiple locations."
+                    shouldExist
+                />
             </SettingsCard>
 
             <ConfirmationDialog {...confirmDialog} />

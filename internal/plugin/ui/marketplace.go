@@ -85,7 +85,7 @@ func (m *MarketplaceManager) jsSetMarketplaceUrl(url string) goja.Value {
 
 	go func() {
 		if url != "" {
-			if err := security.ValidateOutboundUrl(url); err != nil {
+			if err := security.ValidateOutboundUrlAlways(url); err != nil {
 				m.rejectAsync(reject, err)
 				return
 			}

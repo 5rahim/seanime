@@ -106,10 +106,11 @@ func (as *AutoScanner) Notify() {
 	}
 
 	if as.enabled {
-		go func() {
-			// Otherwise, we will send a signal to the fileActionCh.
-			as.fileActionCh <- struct{}{}
-		}()
+		select {
+		case as.fileActionCh <- struct{}{}:
+		default:
+			// A signal is already pending; the consumer coalesces them anyway.
+		}
 	}
 }
 

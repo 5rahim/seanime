@@ -409,19 +409,15 @@ type MultiDirectorySelectorFieldProps = Omit<DirectorySelectorProps, "onSelect" 
 
 const MultiDirectorySelectorField = React.memo(withControlledInput(forwardRef<HTMLInputElement, FieldComponent<MultiDirectorySelectorFieldProps>>(
     ({ value, onChange, shouldExist, label, help, ...props }, ref) => {
-        const context = useFormContext()
         const controller = useController({ name: props.name })
 
-        const [paths, setPaths] = React.useState<string[]>([])
-
-        const defaultValue = useMemo(() => get(context.formState.defaultValues, props.name) ?? [], [])
-        React.useEffect(() => {
-            setPaths(defaultValue)
-        }, [])
-
+        const [paths, setPaths] = React.useState<string[]>(
+            () => (controller.field.value as string[] | undefined) ?? []
+        )
 
         React.useEffect(() => {
-            controller.field.onChange(paths.filter(p => p))
+            const cleaned = Array.from(new Set(paths.map(p => p.trim()).filter(Boolean)))
+            controller.field.onChange(cleaned)
         }, [paths])
 
         return <div className="space-y-2">

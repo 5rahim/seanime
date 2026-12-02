@@ -83,6 +83,15 @@ export function ServerSettings(props: ServerSettingsProps) {
     return (
         <div className="space-y-8">
 
+            <SettingsCard title="Network">
+                <Field.Text
+                    name="proxy"
+                    label="Proxy URL"
+                    placeholder="http://127.0.0.1:10808"
+                    help="All app HTTP traffic will use this proxy. Leave empty to disable. Supports http, https, socks5, and socks5h URLs. Requests to localhost bypass the proxy."
+                />
+            </SettingsCard>
+
             {(!isApiWorking && !isFetchingApiStatus) && (
                 <Alert
                     intent="warning-basic"

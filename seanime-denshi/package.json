@@ -5,7 +5,7 @@
   "main": "dist/main/index.js",
   "author": "5rahim <talkwithrahim@gmail.com>",
   "scripts": {
-    "build:main": "tsc -p tsconfig.main.json",
+    "build:main": "tsc -p tsconfig.main.json && node scripts/build-preload.mjs",
     "test:main": "node --test tests/*.test.mjs",
     "sync:mpv-prism": "node scripts/sync-mpv-prism.mjs",
     "dev": "npm run build:main && npm run sync:mpv-prism && NODE_ENV=development electron .",
@@ -28,14 +28,25 @@
     "@types/archiver": "^8.0.0",
     "@types/node": "^24.13.2",
     "cross-env": "^7.0.3",
-    "electron": "42.4.0",
-    "electron-builder": "^25.1.8",
+    "electron": "42.11.18",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "castv2": {
+      "protobufjs": "^7.6.3"
+    },
+    "mdns-js": {
+      "semver": "^5.7.2"
+    },
+    "tar": "^8.0.5",
+    "minimatch": "^11.0.10"
   },
   "build": {
     "electronDownload": {
-      "mirror": "https://seanime.app/assets/electron/",
-      "customDir": "v42.4.0"
+      "mirror": "https://github.com/electron/electron/releases/download/",
+      "customDir": "v42.11.18"
     },
     "appId": "app.seanime.denshi",
     "productName": "Seanime Denshi",
@@ -101,7 +112,9 @@
       "category": "Entertainment",
       "artifactName": "seanime-denshi-${version}_Linux_${arch}.${ext}",
       "desktop": {
-        "StartupWMClass": "seanime-denshi"
+        "entry": {
+          "StartupWMClass": "seanime-denshi"
+        }
       }
     },
     "nsis": {

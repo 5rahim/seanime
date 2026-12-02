@@ -175,7 +175,9 @@ func (c *Cassette) destroySession(filePath string) {
 	if !ok {
 		return
 	}
-	v.(*Session).Destroy()
+	session := v.(*Session)
+	kfCache.Delete(session.Hash)
+	session.Destroy()
 }
 
 // public api

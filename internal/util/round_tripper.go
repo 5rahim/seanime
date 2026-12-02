@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
+	"seanime/internal/util/netproxy"
 	"time"
 )
 
@@ -80,6 +81,7 @@ func (ug *cloudFlareRoundTripper) RoundTrip(r *http.Request) (*http.Response, er
 		// in case we don't have an inner transport layer from the round tripper
 		if ug.inner == nil {
 			resp, err = (&http.Transport{
+				Proxy:             netproxy.Func,
 				TLSClientConfig:   getCloudFlareTLSConfiguration(),
 				ForceAttemptHTTP2: false,
 			}).RoundTrip(r)

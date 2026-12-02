@@ -47,6 +47,11 @@ function getMpvCoreConfigFilePath(): string {
     return path.join(getMpvCoreConfigDirectory(), "mpv.conf")
 }
 
+function isPathInsideDirectory(targetPath: string, directory: string): boolean {
+    const relative = path.relative(path.resolve(directory), path.resolve(targetPath))
+    return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+}
+
 function getMpvCoreMpvLogPath(): string {
     const filePath = path.join(app.getPath("userData"), "mpv-prism-libmpv.log")
     return process.platform === "win32" ? filePath.replace(/\\/g, "/") : filePath
@@ -592,6 +597,9 @@ export function registerMpvCoreIpc(settings: SettingsAccess): void {
     })
 
     ipcMain.handle("mpvcore:save-screenshot", async (_, filePath: string, base64Data: string) => {
+        if (typeof filePath !== "string" || typeof base64Data !== "string") throw new Error("Invalid screenshot payload")
+        const directory = path.join(app.getPath("pictures"), "Seanime")
+        if (!isPathInsideDirectory(filePath, directory)) throw new Error("Screenshot path is outside the screenshots directory")
         fs.writeFileSync(filePath, Buffer.from(base64Data, "base64"))
         return true
     })

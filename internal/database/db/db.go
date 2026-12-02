@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"seanime/internal/database/models"
+	"sync"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -19,6 +20,7 @@ type Database struct {
 	Logger           *zerolog.Logger
 	CurrMediaFillers mo.Option[map[int]*MediaFillerItem]
 	cleanupManager   *CleanupManager
+	settingsMu       sync.Mutex
 }
 
 func (db *Database) Gorm() *gorm.DB {

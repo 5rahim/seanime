@@ -14,7 +14,12 @@ func ValidateOutboundUrl(rawURL string) error {
 	if !IsStrict() {
 		return nil
 	}
+	return ValidateOutboundUrlAlways(rawURL)
+}
 
+// ValidateOutboundUrlAlways applies the private-network check regardless of security mode.
+// Use it for endpoints that must never reach internal services, such as marketplace URLs.
+func ValidateOutboundUrlAlways(rawURL string) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return err

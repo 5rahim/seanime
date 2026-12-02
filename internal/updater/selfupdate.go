@@ -120,19 +120,14 @@ func (su *SelfUpdater) Run() error {
 
 	exeDir := filepath.Dir(exePath) // /path/to
 
-	var files []string
+	exeName := filepath.Base(exePath)
+	if exeName == "." || exeName == string(filepath.Separator) || exeName == "" {
+		return fmt.Errorf("selfupdate: could not determine executable name")
+	}
 
-	switch runtime.GOOS {
-	case "windows":
-		files = []string{
-			"seanime.exe",
-			"LICENSE",
-		}
-	default:
-		files = []string{
-			"seanime",
-			"LICENSE",
-		}
+	files := []string{
+		exeName,
+		"LICENSE",
 	}
 
 	// Get the new assets
@@ -196,7 +191,7 @@ func (su *SelfUpdater) Run() error {
 	for _, file := range files {
 		err = os.Rename(filepath.Join(exeDir, file), filepath.Join(exeDir, file+".old"))
 		// We care about the error ONLY if the file is the executable
-		if err != nil && (file == "seanime" || file == "seanime.exe") {
+		if err != nil && file == exeName {
 			renamingFailed = true
 			failedEntryNames = append(failedEntryNames, file)
 			//su.recover()

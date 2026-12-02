@@ -340,6 +340,9 @@ export default function Page() {
                             mRef={formRef}
                             onSubmit={async data => {
                                 await saveSettings({
+                                    app: {
+                                        proxy: data.proxy || "",
+                                    },
                                     library: {
                                         libraryPath: data.libraryPath,
                                         autoUpdateProgress: data.autoUpdateProgress,
@@ -387,6 +390,7 @@ export default function Page() {
                                         defaultMangaProvider: data.defaultMangaProvider === "-" ? "" : data.defaultMangaProvider,
                                         mangaAutoUpdateProgress: data.mangaAutoUpdateProgress ?? false,
                                         mangaLocalSourceDirectory: data.mangaLocalSourceDirectory || "",
+                                        mangaLocalSourceDirectories: data.mangaLocalSourceDirectories ?? [],
                                     },
                                     mediaPlayer: {
                                         host: data.mediaPlayerHost,
@@ -560,7 +564,9 @@ export default function Page() {
                                 autoSyncOfflineLocalData: status?.settings?.library?.autoSyncOfflineLocalData ?? false,
                                 scannerMatchingThreshold: status?.settings?.library?.scannerMatchingThreshold ?? 0.5,
                                 scannerMatchingAlgorithm: status?.settings?.library?.scannerMatchingAlgorithm || "-",
+                                proxy: status?.settings?.app?.proxy || "",
                                 mangaLocalSourceDirectory: status?.settings?.manga?.mangaLocalSourceDirectory || "",
+                                mangaLocalSourceDirectories: status?.settings?.manga?.mangaLocalSourceDirectories ?? [],
                                 autoSyncToLocalAccount: status?.settings?.library?.autoSyncToLocalAccount ?? false,
                                 nakamaEnabled: status?.settings?.nakama?.enabled ?? false,
                                 nakamaUsername: status?.settings?.nakama?.username ?? "",

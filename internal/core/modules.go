@@ -478,6 +478,7 @@ func (a *App) InitOrRefreshModules() {
 	}
 
 	a.Settings = settings // Store settings instance in app
+	a.applyProxySettings(settings)
 	if settings.Library != nil {
 		a.LibraryDir = settings.GetLibrary().LibraryPath
 

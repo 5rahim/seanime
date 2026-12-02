@@ -151,7 +151,12 @@ func (cd *Downloader) DeleteChapter(id DownloadID) error {
 
 	cd.logger.Debug().Msgf("chapter downloader: Deleting chapter %s", id.ChapterId)
 
-	_ = os.RemoveAll(cd.getChapterDownloadDir(id))
+	dir := cd.getChapterDownloadDir(id)
+	if !isWithinDir(cd.downloadDir, dir) {
+		cd.logger.Error().Msgf("chapter downloader: Refusing to delete path outside download directory: %s", dir)
+		return fmt.Errorf("invalid chapter download path")
+	}
+	_ = os.RemoveAll(dir)
 	cd.logger.Debug().Msgf("chapter downloader: Removed chapter %s", id.ChapterId)
 	return nil
 }
@@ -217,10 +222,29 @@ func (cd *Downloader) downloadChapterImages(queueInfo *QueueInfo) (err error) {
 	// Create download directory
 	// 📁 {provider}_{mediaId}_{chapterId}
 	destination := cd.getChapterDownloadDir(queueInfo.DownloadID)
-	if err = os.MkdirAll(destination, os.ModePerm); err != nil {
+	chapterDirName := FormatChapterDirName(queueInfo.Provider, queueInfo.MediaId, queueInfo.ChapterId, queueInfo.ChapterNumber)
+	if err = os.MkdirAll(cd.downloadDir, os.ModePerm); err != nil {
+		cd.logger.Error().Err(err).Msg("chapter downloader: Failed to create download directory")
+		return err
+	}
+	// Bind the download dir once; all chapter writes go through fd-relative roots so
+	// renames or symlink swaps cannot redirect them outside the download dir.
+	baseRoot, err := os.OpenRoot(cd.downloadDir)
+	if err != nil {
+		cd.logger.Error().Err(err).Msg("chapter downloader: Failed to open download directory")
+		return err
+	}
+	defer baseRoot.Close()
+	if err = baseRoot.MkdirAll(chapterDirName, os.ModePerm); err != nil {
 		cd.logger.Error().Err(err).Msgf("chapter downloader: Failed to create download directory for chapter %s", queueInfo.ChapterId)
 		return err
 	}
+	chapterRoot, err := baseRoot.OpenRoot(chapterDirName)
+	if err != nil {
+		cd.logger.Error().Err(err).Msgf("chapter downloader: Failed to open download directory for chapter %s", queueInfo.ChapterId)
+		return err
+	}
+	defer chapterRoot.Close()
 
 	cd.logger.Debug().Msgf("chapter downloader: Downloading chapter %s images to %s", queueInfo.ChapterId, destination)
 
@@ -256,14 +280,14 @@ func (cd *Downloader) downloadChapterImages(queueInfo *QueueInfo) (err error) {
 				//cd.logger.Warn().Msg("chapter downloader: Download goroutine canceled")
 				return
 			default:
-				cd.downloadPage(page, destination, registry)
+				cd.downloadPage(page, chapterRoot, registry)
 			}
 		}(page, &registry)
 	}
 	wg.Wait()
 
 	// Write the registry
-	_ = registry.save(queueInfo, destination, cd.logger)
+	_ = registry.save(queueInfo, chapterRoot, destination, cd.logger)
 
 	cd.queue.HasCompleted(queueInfo)
 
@@ -280,7 +304,7 @@ func (cd *Downloader) downloadChapterImages(queueInfo *QueueInfo) (err error) {
 
 // downloadPage downloads a single page from the URL and saves it to the destination directory.
 // It also updates the Registry with the page information.
-func (cd *Downloader) downloadPage(page *hibikemanga.ChapterPage, destination string, registry *Registry) {
+func (cd *Downloader) downloadPage(page *hibikemanga.ChapterPage, chapterRoot *os.Root, registry *Registry) {
 
 	defer util.HandlePanicInModuleThen("manga/downloader/downloadImage", func() {
 	})
@@ -304,9 +328,7 @@ func (cd *Downloader) downloadPage(page *hibikemanga.ChapterPage, destination st
 
 	filename := imgID + "." + format
 
-	// Create the file
-	filePath := filepath.Join(destination, filename)
-	file, err := os.Create(filePath)
+	file, err := chapterRoot.Create(filename)
 	if err != nil {
 		cd.logger.Error().Err(err).Msgf("chapter downloader: Failed to create file for image %s", imgID)
 		return
@@ -338,7 +360,7 @@ func (cd *Downloader) downloadPage(page *hibikemanga.ChapterPage, destination st
 ////////////////////////
 
 // save saves the Registry content to a file in the chapter directory.
-func (r *Registry) save(queueInfo *QueueInfo, destination string, logger *zerolog.Logger) (err error) {
+func (r *Registry) save(queueInfo *QueueInfo, chapterRoot *os.Root, destination string, logger *zerolog.Logger) (err error) {
 
 	defer util.HandlePanicInModuleThen("manga/downloader/save", func() {
 		err = fmt.Errorf("chapter downloader: Failed to save registry content")
@@ -369,9 +391,7 @@ func (r *Registry) save(queueInfo *QueueInfo, destination string, logger *zerolo
 		return err
 	}
 
-	registryFilePath := filepath.Join(destination, "registry.json")
-	err = os.WriteFile(registryFilePath, data, 0644)
-	if err != nil {
+	if err = chapterRoot.WriteFile("registry.json", data, 0644); err != nil {
 		return err
 	}
 
@@ -382,8 +402,33 @@ func (cd *Downloader) getChapterDownloadDir(downloadId DownloadID) string {
 	return filepath.Join(cd.downloadDir, FormatChapterDirName(downloadId.Provider, downloadId.MediaId, downloadId.ChapterId, downloadId.ChapterNumber))
 }
 
+// isWithinDir reports whether path is inside (or equal to) dir.
+func isWithinDir(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// EscapePathComponent neutralizes path separators in values used as a single path segment.
+func EscapePathComponent(value string) string {
+	value = strings.ReplaceAll(value, "/", "$SLASH$")
+	value = strings.ReplaceAll(value, "\\", "$BSLASH$")
+	value = strings.ReplaceAll(value, "\x00", "")
+	value = strings.ReplaceAll(value, "_", "$UNDERSCORE$")
+	return value
+}
+
+func unescapePathComponent(value string) string {
+	value = strings.ReplaceAll(value, "$SLASH$", "/")
+	value = strings.ReplaceAll(value, "$BSLASH$", "\\")
+	value = strings.ReplaceAll(value, "$UNDERSCORE$", "_")
+	return value
+}
+
 func FormatChapterDirName(provider string, mediaId int, chapterId string, chapterNumber string) string {
-	return fmt.Sprintf("%s_%d_%s_%s", provider, mediaId, EscapeChapterID(chapterId), chapterNumber)
+	return fmt.Sprintf("%s_%d_%s_%s", EscapePathComponent(provider), mediaId, EscapeChapterID(chapterId), EscapePathComponent(chapterNumber))
 }
 
 // ParseChapterDirName parses a chapter directory name and returns the DownloadID.
@@ -394,14 +439,14 @@ func ParseChapterDirName(dirName string) (id DownloadID, ok bool) {
 		return id, false
 	}
 
-	id.Provider = parts[0]
+	id.Provider = unescapePathComponent(parts[0])
 	var err error
 	id.MediaId, err = strconv.Atoi(parts[1])
 	if err != nil {
 		return id, false
 	}
 	id.ChapterId = UnescapeChapterID(parts[2])
-	id.ChapterNumber = parts[3]
+	id.ChapterNumber = unescapePathComponent(parts[3])
 
 	ok = true
 	return

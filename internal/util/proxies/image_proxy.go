@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"seanime/internal/security"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 
 	"github.com/imroc/req/v3"
 	"github.com/labstack/echo/v4"
@@ -14,7 +15,7 @@ import (
 type ImageProxy struct{}
 
 func (ip *ImageProxy) GetImage(url string, headers map[string]string) ([]byte, string, error) {
-	request := req.C().DisableAutoReadResponse().NewRequest()
+	request := req.C().SetProxy(netproxy.Func).DisableAutoReadResponse().NewRequest()
 
 	for key, value := range headers {
 		request.SetHeader(key, value)

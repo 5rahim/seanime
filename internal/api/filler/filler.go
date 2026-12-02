@@ -3,6 +3,7 @@ package filler
 import (
 	"fmt"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"strings"
 	"time"
 
@@ -45,7 +46,7 @@ type (
 func NewAnimeFillerList(logger *zerolog.Logger) *AnimeFillerList {
 	return &AnimeFillerList{
 		baseUrl: "https://www.animefillerlist.com",
-		client: req.C().
+		client: req.C().SetProxy(netproxy.Func).
 			SetTimeout(10 * time.Second).
 			ImpersonateChrome(),
 		logger: logger,

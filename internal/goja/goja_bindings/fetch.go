@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"seanime/internal/security"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -29,13 +30,13 @@ const (
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 var (
-	clientWithCloudFlareBypass = req.C().
+	clientWithCloudFlareBypass = req.C().SetProxy(netproxy.Func).
 					SetUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36").
 					SetTimeout(defaultTimeout).
 					EnableInsecureSkipVerify().
 					ImpersonateChrome()
 
-	clientWithoutBypass = req.C().
+	clientWithoutBypass = req.C().SetProxy(netproxy.Func).
 				SetTimeout(defaultTimeout)
 )
 
@@ -84,14 +85,19 @@ var whitelistedDomains = []string{
 }
 
 func NewFetch(extensionId string, vm *goja.Runtime, allowedDomains []string) *Fetch {
+	allowed := allowedDomains
+	if allowed == nil {
+		// nil means unrestricted; an empty non-nil slice means no network access.
+		allowed = append([]string{"*"}, whitelistedDomains...)
+	}
 	f := &Fetch{
 		vm:             vm,
 		fetchSem:       make(chan struct{}, maxConcurrentRequests),
 		vmResponseCh:   make(chan func(), maxConcurrentRequests),
-		allowedDomains: allowedDomains,
+		allowedDomains: allowed,
 		extensionId:    extensionId,
 	}
-	f.allowedDomains = lo.Uniq(append(f.allowedDomains, whitelistedDomains...))
+	f.allowedDomains = lo.Uniq(f.allowedDomains)
 	f.compileRules()
 
 	return f
@@ -180,7 +186,7 @@ type fetchResult struct {
 // BindFetch binds the fetch function to the VM
 func BindFetch(extensionId string, vm *goja.Runtime, allowedDomains ...[]string) *Fetch {
 
-	ad := []string{"*"}
+	ad := []string(nil)
 	if len(allowedDomains) > 0 {
 		ad = allowedDomains[0]
 	}

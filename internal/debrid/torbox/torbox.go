@@ -13,6 +13,7 @@ import (
 	"seanime/internal/constants"
 	"seanime/internal/debrid/debrid"
 	"seanime/internal/util"
+	"seanime/internal/util/netproxy"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,6 +105,7 @@ func NewTorBox(logger *zerolog.Logger) debrid.Provider {
 		client: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
+				Proxy:               netproxy.Func,
 				MaxIdleConns:        10,
 				MaxIdleConnsPerHost: 5,
 				IdleConnTimeout:     90 * time.Second,

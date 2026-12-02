@@ -37,6 +37,8 @@ func (r *Repository) ManualSearch(provider string, query string) (ret []*hibikem
 
 	normalizedQuery := strings.ToLower(strings.TrimSpace(query))
 
+	r.applyLocalSourceDirectories()
+
 	searchRes, found := searchResultCache.Get(provider + normalizedQuery)
 	if found {
 		return searchRes, nil
@@ -67,6 +69,8 @@ func (r *Repository) PreviewMapping(provider string, mangaId string) (ret *Mappi
 	if !ok {
 		return nil, errors.New("manga: Provider not found")
 	}
+
+	r.applyLocalSourceDirectories()
 
 	chapters, err := providerExtension.GetProvider().FindChapters(mangaId)
 	if err != nil {

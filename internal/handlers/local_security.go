@@ -207,7 +207,14 @@ func isRequestPermitted(req *http.Request, serverPassword string, accessAllowlis
 		return isRequestFromTrustedHardenedLocal(req)
 	}
 
-	if !isTrustedRequestHost(req) && !isAllowlistedRequestHost(req, accessAllowlist) {
+	allowlistedHost := isAllowlistedRequestHost(req, accessAllowlist)
+	if !isTrustedRequestHost(req) && !allowlistedHost {
+		return false
+	}
+
+	// Trusting the Host header alone is spoofable from any reachable network position.
+	// Require the real peer (or trusted-proxy client) to be local unless the host is explicitly allowlisted.
+	if !allowlistedHost && !isTrustedLocalClient(createRequestBoundaryView(req)) {
 		return false
 	}
 

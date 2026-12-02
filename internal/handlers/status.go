@@ -50,7 +50,7 @@ type Status struct {
 	ShowChangelogTour     string                        `json:"showChangelogTour"`
 }
 
-var clientInfoCache = result.NewMap[string, util.ClientInfo]()
+var clientInfoCache = result.NewBoundedCache[string, util.ClientInfo](128)
 
 func (h *Handler) newRestrictedStatus() *Status {
 	return &Status{

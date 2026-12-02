@@ -453,6 +453,7 @@ func (c *Client) addTorrentFromDownloadURL(ctx context.Context, url string) (*to
 	if err != nil {
 		return nil, err
 	}
+	defer os.Remove(file.Name())
 	defer file.Close()
 
 	_, err = io.Copy(file, resp.Body)

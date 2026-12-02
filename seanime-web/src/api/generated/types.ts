@@ -3910,6 +3910,15 @@ export type Models_AnilistSettings = {
  * - Filename: models.go
  * - Package: models
  */
+export type Models_AppSettings = {
+    proxy: string
+}
+
+/**
+ * - Filepath: internal/database/models/models.go
+ * - Filename: models.go
+ * - Package: models
+ */
 export type Models_AutoDownloaderItem = {
     ruleId: number
     mediaId: number
@@ -4131,6 +4140,7 @@ export type Models_MangaSettings = {
     defaultMangaProvider: string
     mangaAutoUpdateProgress: boolean
     mangaLocalSourceDirectory: string
+    mangaLocalSourceDirectories: Models_LibraryPaths
 }
 
 /**
@@ -4248,6 +4258,7 @@ export type Models_Settings = {
     discord?: Models_DiscordSettings
     notifications?: Models_NotificationSettings
     nakama?: Models_NakamaSettings
+    app?: Models_AppSettings
     id: number
     createdAt?: string
     updatedAt?: string

@@ -9,6 +9,7 @@ import (
 	"seanime/internal/mkvparser"
 	"seanime/internal/player"
 	httputil "seanime/internal/util/http"
+	"seanime/internal/util/netproxy"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ type httpBaseStream struct {
 
 var videoProxyClient = &http.Client{
 	Transport: &http.Transport{
+		Proxy:               netproxy.Func,
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 10,
 		IdleConnTimeout:     90 * time.Second,

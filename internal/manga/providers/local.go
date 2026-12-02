@@ -26,7 +26,7 @@ const (
 )
 
 type Local struct {
-	dir    string // Directory to scan for manga
+	dirs   []string // Directories to scan for manga
 	logger *zerolog.Logger
 
 	mu                 sync.Mutex
@@ -36,8 +36,15 @@ type Local struct {
 }
 
 type loadedPage struct {
-	buf  []byte
-	page *hibikemanga.ChapterPage
+	buf      []byte
+	zipFile  *zip.File
+	diskPath string
+	page     *hibikemanga.ChapterPage
+}
+
+// normalizePageKey produces the same key for FindChapterPages and ReadPage.
+func normalizePageKey(path string) string {
+	return strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
 }
 
 // chapterEntry represents a potential chapter file or directory found during scanning
@@ -49,11 +56,14 @@ type chapterEntry struct {
 func NewLocal(dir string, logger *zerolog.Logger) hibikemanga.Provider {
 	_ = os.MkdirAll(dir, 0755)
 
-	return &Local{
-		dir:          dir,
+	l := &Local{
 		logger:       logger,
 		currentPages: result.NewMap[string, *loadedPage](),
 	}
+	if dir != "" {
+		l.dirs = []string{dir}
+	}
+	return l
 }
 
 func (p *Local) GetSettings() hibikemanga.Settings {
@@ -64,24 +74,58 @@ func (p *Local) GetSettings() hibikemanga.Settings {
 }
 
 func (p *Local) SetSourceDirectory(dir string) {
-	if dir != "" {
-		p.dir = dir
+	if dir == "" {
+		return
 	}
+	p.SetSourceDirectories([]string{dir})
+}
+
+// SetSourceDirectories replaces the list of roots scanned by the local provider.
+func (p *Local) SetSourceDirectories(dirs []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	next := make([]string, 0, len(dirs))
+	seen := make(map[string]struct{}, len(dirs))
+	for _, dir := range dirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		if _, ok := seen[dir]; ok {
+			continue
+		}
+		seen[dir] = struct{}{}
+		next = append(next, dir)
+	}
+	p.dirs = next
+}
+
+func (p *Local) getSourceDirectories() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.dirs...)
 }
 
 func (p *Local) getAllManga() (res []*hibikemanga.SearchResult, err error) {
-	if p.dir == "" {
-		return make([]*hibikemanga.SearchResult, 0), nil
-	}
-
-	entries, err := os.ReadDir(p.dir)
-	if err != nil {
-		return nil, err
-	}
-
 	res = make([]*hibikemanga.SearchResult, 0)
-	for _, entry := range entries {
-		if entry.IsDir() {
+	seen := make(map[string]struct{})
+
+	for _, dir := range p.getSourceDirectories() {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			// An unmounted or unavailable root must not hide the others.
+			p.logger.Warn().Err(err).Str("dir", dir).Msg("manga: Local source directory unavailable")
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			if _, ok := seen[entry.Name()]; ok {
+				continue
+			}
+			seen[entry.Name()] = struct{}{}
 			res = append(res, &hibikemanga.SearchResult{
 				ID:       entry.Name(),
 				Title:    entry.Name(),
@@ -153,6 +197,33 @@ func cleanMangaTitle(title string) string {
 	return title
 }
 
+func (p *Local) findMangaPath(mangaID string) (string, bool) {
+	if !isSafeRelativeMangaID(mangaID) {
+		return "", false
+	}
+	for _, dir := range p.getSourceDirectories() {
+		mangaPath := filepath.Join(dir, mangaID)
+		if info, err := os.Stat(mangaPath); err == nil && info.IsDir() {
+			return mangaPath, true
+		}
+	}
+	return "", false
+}
+
+// isSafeRelativeMangaID rejects absolute paths and ".." segments supplied by clients.
+func isSafeRelativeMangaID(id string) bool {
+	id = strings.ReplaceAll(id, "\\", "/")
+	if id == "" || strings.HasPrefix(id, "/") || filepath.IsAbs(id) {
+		return false
+	}
+	for _, part := range strings.Split(id, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 // FindChapters scans the manga series directory and returns the chapters.
 // Supports nested folder structures up to 2 levels deep.
 //
@@ -167,16 +238,15 @@ func cleanMangaTitle(title string) string {
 //	    ├── Ch 1/
 //	    └── Ch 2/
 func (p *Local) FindChapters(mangaID string) (res []*hibikemanga.ChapterDetails, err error) {
-	if p.dir == "" {
+	mangaPath, ok := p.findMangaPath(mangaID)
+	if !ok {
 		return make([]*hibikemanga.ChapterDetails, 0), nil
 	}
-
-	mangaPath := filepath.Join(p.dir, mangaID)
 
 	p.logger.Trace().Str("mangaPath", mangaPath).Msg("manga: Finding local chapters")
 
 	// Collect all potential chapter entries up to 2 levels deep
-	chapterEntries, err := p.collectChapterEntries(mangaPath, mangaID, 0)
+	chapterEntries, err := p.collectChapterEntries(mangaPath, mangaPath, mangaID, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +329,7 @@ func (p *Local) FindChapters(mangaID string) (res []*hibikemanga.ChapterDetails,
 
 // collectChapterEntries walks the directory tree up to maxDepth levels deep and collects
 // all potential chapter files and directories.
-func (p *Local) collectChapterEntries(currentPath, mangaID string, currentDepth int) (entries []*chapterEntry, err error) {
+func (p *Local) collectChapterEntries(currentPath, mangaRoot, mangaID string, currentDepth int) (entries []*chapterEntry, err error) {
 	const maxDepth = 2
 
 	if currentDepth > maxDepth {
@@ -283,7 +353,7 @@ func (p *Local) collectChapterEntries(currentPath, mangaID string, currentDepth 
 			relativePath = filepath.Join(mangaID, entry.Name())
 		} else {
 			// Get the relative part from current path
-			relativeFromManga, err := filepath.Rel(filepath.Join(p.dir, mangaID), entryPath)
+			relativeFromManga, err := filepath.Rel(mangaRoot, entryPath)
 			if err != nil {
 				continue
 			}
@@ -302,7 +372,7 @@ func (p *Local) collectChapterEntries(currentPath, mangaID string, currentDepth 
 				})
 			} else if currentDepth < maxDepth {
 				// Directory doesn't contain only images, recursively scan subdirectories
-				subEntries, err := p.collectChapterEntries(entryPath, mangaID, currentDepth+1)
+				subEntries, err := p.collectChapterEntries(entryPath, mangaRoot, mangaID, currentDepth+1)
 				if err != nil {
 					continue
 				}
@@ -382,13 +452,18 @@ func cleanChapter(ch string) string {
 
 // FindChapterPages will extract the images
 func (p *Local) FindChapterPages(id string) (ret []*hibikemanga.ChapterPage, err error) {
-	if p.dir == "" {
+	if !isSafeRelativeMangaID(id) {
+		return make([]*hibikemanga.ChapterPage, 0), nil
+	}
+	mangaID, _, _ := strings.Cut(filepath.ToSlash(id), "/")
+	mangaPath, ok := p.findMangaPath(mangaID)
+	if !ok {
 		return make([]*hibikemanga.ChapterPage, 0), nil
 	}
 
-	// id = filepath
+	// id = filepath relative to the manga root
 	// e.g. "series/chapter_1.cbz"
-	fullpath := filepath.Join(p.dir, id) // e.g. "/collection/series/chapter_1.cbz"
+	fullpath := filepath.Join(filepath.Dir(mangaPath), id) // e.g. "/collection/series/chapter_1.cbz"
 
 	// Prefix with {{manga-local-assets}} to signal the client that this is a local file
 	// e.g. "{{manga-local-assets}}/series/chapter_1.cbz/image_1.jpg"
@@ -417,28 +492,19 @@ func (p *Local) FindChapterPages(id string) (ret []*hibikemanga.ChapterPage, err
 		if err != nil {
 			return nil, err
 		}
-		defer r.Close()
+		p.currentZipCloser = r
 
 		for _, f := range r.File {
 			if !isFileImage(f.Name) {
 				continue
 			}
 
-			page, err := f.Open()
-			if err != nil {
-				return nil, fmt.Errorf("failed to open page: %w", err)
-			}
-			buf, err := io.ReadAll(page)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read page: %w", err)
-			}
-			p.currentPages.Set(strings.ToLower(f.Name), &loadedPage{
-				buf: buf,
+			p.currentPages.Set(normalizePageKey("/"+id+"/"+f.Name), &loadedPage{
+				zipFile: f,
 				page: &hibikemanga.ChapterPage{
 					Provider: LocalProvider,
 					URL:      formatUrl(f.Name),
 					Index:    0, // placeholder, will be set later
-					Buf:      buf,
 				},
 			})
 		}
@@ -491,21 +557,12 @@ func (p *Local) FindChapterPages(id string) (ret []*hibikemanga.ChapterPage, err
 				continue
 			}
 
-			page, err := os.Open(filepath.Join(fullpath, entry.Name()))
-			if err != nil {
-				return nil, fmt.Errorf("failed to open page: %w", err)
-			}
-			buf, err := io.ReadAll(page)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read page: %w", err)
-			}
-			p.currentPages.Set(strings.ToLower(entry.Name()), &loadedPage{
-				buf: buf,
+			p.currentPages.Set(normalizePageKey("/"+id+"/"+entry.Name()), &loadedPage{
+				diskPath: filepath.Join(fullpath, entry.Name()),
 				page: &hibikemanga.ChapterPage{
 					Provider: LocalProvider,
 					URL:      formatUrl(entry.Name()),
 					Index:    0, // placeholder, will be set later
-					Buf:      buf,
 				},
 			})
 		}
@@ -551,9 +608,17 @@ func (p *Local) ReadPage(path string) (ret io.ReadCloser, err error) {
 	// If the pages are already in memory, return them
 
 	if len(p.currentPages.Keys()) > 0 {
-		page, ok := p.currentPages.Get(strings.ToLower(filepath.Base(path)))
+		page, ok := p.currentPages.Get(normalizePageKey(path))
 		if ok {
-			return io.NopCloser(bytes.NewReader(page.buf)), nil // Return the page
+			if page.zipFile != nil {
+				return page.zipFile.Open()
+			}
+			if page.diskPath != "" {
+				return os.Open(page.diskPath)
+			}
+			if page.buf != nil {
+				return io.NopCloser(bytes.NewReader(page.buf)), nil // Return the page
+			}
 		}
 	}
 

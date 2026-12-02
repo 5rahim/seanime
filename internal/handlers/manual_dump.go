@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"errors"
+
 	"seanime/internal/api/anilist"
 	"seanime/internal/library/scanner"
+	"seanime/internal/util"
 	"seanime/internal/util/limiter"
 
 	"github.com/labstack/echo/v4"
@@ -28,6 +31,23 @@ func (h *Handler) HandleTestDump(c echo.Context) error {
 
 	if err := h.guardStrictLocalOnlyAction(c); err != nil {
 		return err
+	}
+
+	libraryPaths, err := h.App.Database.GetAllLibraryPathsFromSettings()
+	if err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	resolvedDir := util.ResolvePhysicalPath(body.Dir)
+	allowed := false
+	for _, libraryPath := range libraryPaths {
+		if util.IsSameDir(libraryPath, resolvedDir) || util.IsSubdirectory(libraryPath, resolvedDir) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return h.RespondWithError(c, errors.New("directory is not inside a configured library path"))
 	}
 
 	localFiles, err := scanner.GetLocalFilesFromDir(body.Dir, h.App.Logger)
