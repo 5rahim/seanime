@@ -43,6 +43,7 @@ export const SeaImage = forwardRef<HTMLImageElement, ImageProps & { isExternal?:
         )
 
         const resolvedSrc = typeof props.src === "string" ? getImageUrl(props.src) : props.src
+        const isProxied = typeof resolvedSrc === "string" && resolvedSrc.includes("/api/v1/image-proxy")
         const effectiveOverride = (blocked || hasError) ? "/no-cover.png" : props.overrideSrc
 
         function handleError() {
@@ -59,6 +60,7 @@ export const SeaImage = forwardRef<HTMLImageElement, ImageProps & { isExternal?:
             priority={priority}
             placeholder={placeholder}
             overrideSrc={effectiveOverride}
+            crossOrigin={isProxied ? "anonymous" : undefined}
             onError={handleError}
         />
     },

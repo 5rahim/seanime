@@ -894,7 +894,10 @@ function createMainWindow() {
             sandbox: true,
             preload: path.join(app.getAppPath(), "dist/main/preload.cjs"),
             webSecurity: true,
-            allowRunningInsecureContent: false,
+            // The renderer is served from the secure app:// origin, but images and
+            // media come from the local HTTP server; without this Electron blocks
+            // them as mixed content.
+            allowRunningInsecureContent: true,
             enableBlinkFeatures: "FontAccess, AudioVideoTracks",
             backgroundThrottling: false,
             webviewTag: true,
