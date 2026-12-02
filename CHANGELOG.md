@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- ⚡️ Proxy: App-wide HTTP/SOCKS5 proxy support for outbound requests
+- ⚡️ Images: External images are proxied through the server and cached on disk
+- ⚡️ Settings: Added a "Clear image cache" action
+- ⚡️ Manga: Support multiple local manga source directories
+- 🔒 Security overhaul
+  - Hardened the local request trust boundary (Host, Origin, and Sec-Fetch validation)
+  - Added baseline, hardened, and strict secure modes
+  - Fixed arbitrary recursive directory deletion via manga download IDs
+  - Fixed path traversal and symlink escapes in local manga sources and chapter downloads
+  - Fixed arbitrary file reads in subtitle and attachment endpoints
+  - Fixed SSRF in marketplace, extension install, and extension payload fetches
+  - Fixed plugin network permission bypass and DOM sanitizer XSS bypass
+  - Fixed directory selector filesystem enumeration, test-dump directory scans, and external extension uninstall traversal
+  - Fixed arbitrary file write via MpvCore screenshots and arbitrary-scheme navigation in Denshi
+  - Sandboxed the Denshi renderer, restricted webview origins, hardened IPC/navigation, and added CSP
+  - Updated vulnerable Go and npm dependencies; added CodeQL
+- 🦺 Denshi: Fixed proxied images not loading from the local server
+- 🦺 Images: Fixed image proxy requests being rejected by the local request boundary
+
 ## v3.10.5
 
 - ⚡️ Mobile: Record crash reports and startup failures
