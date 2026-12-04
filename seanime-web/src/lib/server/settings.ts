@@ -36,6 +36,7 @@ export const _gettingStartedSchema = z.object({
 
 export const settingsSchema = z.object({
     proxy: z.string().optional().default(""),
+    enableLanczosImageResize: z.boolean().optional().default(false),
     libraryPath: z.string().optional().default(""),
     defaultPlayer: z.string(),
     torrentProvider: z.string().default(DEFAULT_TORRENT_PROVIDER),
@@ -148,6 +149,7 @@ export const gettingStartedSchema = _gettingStartedSchema.extend(settingsSchema.
 export const getDefaultSettings = (data: z.infer<typeof gettingStartedSchema>): GettingStarted_Variables => ({
     app: {
         proxy: data.proxy || "",
+        enableLanczosImageResize: data.enableLanczosImageResize ?? false,
     },
     library: {
         libraryPath: data.libraryPath,

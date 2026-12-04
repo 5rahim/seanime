@@ -176,6 +176,7 @@ export function ChapterReaderSettings(props: ChapterReaderSettingsProps) {
 
     const { width } = useWindowSize()
     const isMobile = width < 950
+    const isTooSmallForDoublePage = width < 600
 
     const defaultSettings = React.useMemo(() => {
         if (isMobile) {
@@ -323,16 +324,16 @@ export function ChapterReaderSettings(props: ChapterReaderSettingsProps) {
      * Disabled double page on small screens
      */
     React.useEffect(() => {
-        if (readingMode === MangaReadingMode.DOUBLE_PAGE && width < 950) {
+        if (readingMode === MangaReadingMode.DOUBLE_PAGE && isTooSmallForDoublePage) {
             setReadingMode(prev => {
                 toast.error("Double page mode is not supported on small screens.")
                 return MangaReadingMode.LONG_STRIP
             })
         }
-    }, [width, readingMode])
+    }, [isTooSmallForDoublePage, readingMode])
 
     function handleSetReadingMode(mode: string) {
-        if (mode === MangaReadingMode.DOUBLE_PAGE && width < 950) {
+        if (mode === MangaReadingMode.DOUBLE_PAGE && isTooSmallForDoublePage) {
             toast.error("Double page mode is not supported on small screens.")
             return
         }

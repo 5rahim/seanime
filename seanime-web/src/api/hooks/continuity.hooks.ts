@@ -7,6 +7,20 @@ import { logger } from "@/lib/helpers/debug"
 import { useQueryClient } from "@tanstack/react-query"
 import React from "react"
 
+/**
+ * Returns a positive integer media ID, or null when the value is not a valid AniList media ID.
+ * Guards against `undefined`, `null`, empty strings and stringified invalid values such as `"undefined"`.
+ */
+export function parseContinuityMediaId(mediaId: Nullish<number | string>): number | null {
+    if (mediaId === null || mediaId === undefined) return null
+    if (typeof mediaId === "string" && mediaId.trim() === "") return null
+
+    const parsed = typeof mediaId === "number" ? mediaId : Number(mediaId)
+    if (!Number.isInteger(parsed) || parsed <= 0) return null
+
+    return parsed
+}
+
 export function useUpdateContinuityWatchHistoryItem() {
     const qc = useQueryClient()
     return useServerMutation<boolean, UpdateContinuityWatchHistoryItem_Variables>({
@@ -21,11 +35,17 @@ export function useUpdateContinuityWatchHistoryItem() {
 
 export function useGetContinuityWatchHistoryItem(mediaId: Nullish<number | string>) {
     const serverStatus = useServerStatus()
+    const parsedMediaId = parseContinuityMediaId(mediaId)
+    const enabled = !!serverStatus?.settings?.library?.enableWatchContinuity && parsedMediaId !== null
+
     return useServerQuery<Continuity_WatchHistoryItemResponse, GetContinuityWatchHistoryItem_Variables>({
-        endpoint: API_ENDPOINTS.CONTINUITY.GetContinuityWatchHistoryItem.endpoint.replace("{id}", String(mediaId)),
+        endpoint: API_ENDPOINTS.CONTINUITY.GetContinuityWatchHistoryItem.endpoint.replace(
+            "{id}",
+            parsedMediaId !== null ? String(parsedMediaId) : "",
+        ),
         method: API_ENDPOINTS.CONTINUITY.GetContinuityWatchHistoryItem.methods[0],
-        queryKey: [API_ENDPOINTS.CONTINUITY.GetContinuityWatchHistoryItem.key, String(mediaId)],
-        enabled: serverStatus?.settings?.library?.enableWatchContinuity && !!mediaId,
+        queryKey: [API_ENDPOINTS.CONTINUITY.GetContinuityWatchHistoryItem.key, parsedMediaId],
+        enabled,
     })
 }
 
@@ -103,13 +123,14 @@ export function useHandleContinuityWithMediaPlayer(playerRef: React.RefObject<HT
 
 export function useHandleCurrentMediaContinuity(mediaId: Nullish<number | string>) {
     const serverStatus = useServerStatus()
+    const parsedMediaId = parseContinuityMediaId(mediaId)
 
-    const { data: watchHistory, isLoading: watchHistoryLoading } = useGetContinuityWatchHistoryItem(mediaId)
+    const { data: watchHistory, isLoading: watchHistoryLoading } = useGetContinuityWatchHistoryItem(parsedMediaId)
 
     const waitForWatchHistory = watchHistoryLoading && serverStatus?.settings?.library?.enableWatchContinuity
 
     function getEpisodeContinuitySeekTo(episodeNumber: Nullish<number>, playerCurrentTime: Nullish<number>, playerDuration: Nullish<number>) {
-        if (!serverStatus?.settings?.library?.enableWatchContinuity || !mediaId || !watchHistory || !playerDuration || !episodeNumber) return 0
+        if (!serverStatus?.settings?.library?.enableWatchContinuity || parsedMediaId === null || !watchHistory || !playerDuration || !episodeNumber) return 0
         const item = watchHistory?.item
         if (!item || !item.currentTime || !item.duration || item.episodeNumber !== episodeNumber) return 0
         if (!(item.currentTime > 0 && item.currentTime < playerDuration) || (item.currentTime / item.duration) > 90) return 0

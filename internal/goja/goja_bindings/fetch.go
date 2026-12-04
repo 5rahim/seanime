@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"seanime/internal/security"
 	"seanime/internal/util"
+	"seanime/internal/util/limiter"
 	"seanime/internal/util/netproxy"
 	"strings"
 	"sync/atomic"
@@ -282,6 +283,15 @@ func (f *Fetch) isURLAllowed(urlStr string) bool {
 	return false
 }
 
+func isAniListURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "anilist.co" || host == "graphql.anilist.co"
+}
+
 func (f *Fetch) Fetch(call goja.FunctionCall) goja.Value {
 	defer func() {
 		if r := recover(); r != nil {
@@ -467,16 +477,27 @@ func (f *Fetch) Fetch(call goja.FunctionCall) goja.Value {
 		}
 
 		// Set context from AbortSignal if provided
+		ctx := context.Background()
 		if options.Signal != nil {
 			// Extract the context from the AbortSignal
 			getContextFunc := options.Signal.Get("_getContext")
 			if callable, ok := goja.AssertFunction(getContextFunc); ok {
 				ctxVal, err := callable(goja.Undefined())
 				if err == nil {
-					if ctx, ok := ctxVal.Export().(context.Context); ok {
-						request.SetContext(ctx)
+					if signalCtx, ok := ctxVal.Export().(context.Context); ok {
+						ctx = signalCtx
 					}
 				}
+			}
+		}
+		request.SetContext(ctx)
+
+		if isAniListURL(url) {
+			if err := limiter.SharedAnilistLimiter.WaitContext(ctx); err != nil {
+				f.vmResponseCh <- func() {
+					_ = reject(NewError(f.vm, err))
+				}
+				return
 			}
 		}
 

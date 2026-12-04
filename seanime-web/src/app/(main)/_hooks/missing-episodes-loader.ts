@@ -1,9 +1,12 @@
 import { useGetMissingEpisodes } from "@/api/hooks/anime_entries.hooks"
 import {
+    getMissingEpisodeKey,
     hasMissingEpisodesAtom,
     missingEpisodeCountAtom,
     missingEpisodesAtom,
     missingSilencedEpisodesAtom,
+    seenMissingEpisodesAtom,
+    unreadMissingEpisodeCountAtom,
 } from "@/app/(main)/_atoms/missing-episodes.atoms"
 import { usePathname } from "@/lib/navigation"
 import { atom } from "jotai"
@@ -15,6 +18,10 @@ const emptyHasMissingEpisodesAtom = atom(false)
 
 export function useMissingEpisodeCount() {
     return useAtomValue(missingEpisodeCountAtom)
+}
+
+export function useUnreadMissingEpisodeCount() {
+    return useAtomValue(unreadMissingEpisodeCountAtom)
 }
 
 export function useMissingEpisodes() {
@@ -41,6 +48,8 @@ export function useMissingEpisodesLoader() {
     const pathname = usePathname()
     const setter = useSetAtom(missingEpisodesAtom)
     const silencedSetter = useSetAtom(missingSilencedEpisodesAtom)
+    const missingEpisodes = useAtomValue(missingEpisodesAtom)
+    const setSeen = useSetAtom(seenMissingEpisodesAtom)
 
     const { data } = useGetMissingEpisodes(pathname !== "/schedule")
 
@@ -48,6 +57,15 @@ export function useMissingEpisodesLoader() {
         setter(data?.episodes ?? [])
         silencedSetter(data?.silencedEpisodes ?? [])
     }, [data])
+
+    useEffect(() => {
+        if (pathname !== "/schedule" || !missingEpisodes.length) return
+        const next: Record<string, true> = {}
+        missingEpisodes.forEach(episode => {
+            next[getMissingEpisodeKey(episode)] = true
+        })
+        setSeen(next)
+    }, [pathname, missingEpisodes, setSeen])
 
     return null
 }

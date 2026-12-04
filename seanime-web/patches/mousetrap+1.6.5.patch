@@ -1,0 +1,60 @@
+diff --git a/node_modules/mousetrap/mousetrap.js b/node_modules/mousetrap/mousetrap.js
+index ab71d58..1274360 100644
+--- a/node_modules/mousetrap/mousetrap.js
++++ b/node_modules/mousetrap/mousetrap.js
+@@ -144,6 +144,26 @@
+      */
+     var _REVERSE_MAP;
+ 
++    /**
++     * maps physical key codes to characters
++     * used to make shortcuts independent of the active keyboard layout
++     *
++     * @type {Object}
++     */
++    var _CODE_MAP = {
++        Semicolon: ';',
++        Quote: "'",
++        Comma: ',',
++        Period: '.',
++        Slash: '/',
++        Backslash: '\\',
++        BracketLeft: '[',
++        BracketRight: ']',
++        Backquote: '`',
++        Minus: '-',
++        Equal: '='
++    };
++
+     /**
+      * loop through the f keys, f1 to f19 and add them to the map
+      * programatically
+@@ -190,6 +210,28 @@
+      */
+     function _characterFromEvent(e) {
+ 
++        // use the physical key (layout-independent) so shortcuts keep working
++        // regardless of the active keyboard layout
++        if (e.code) {
++            var code = e.code;
++
++            if (code.length === 4 && code.indexOf('Key') === 0) {
++                return code.charAt(3).toLowerCase();
++            }
++
++            if (code.length === 6 && code.indexOf('Digit') === 0) {
++                return code.charAt(5);
++            }
++
++            if (code.length === 7 && code.indexOf('Numpad') === 0 && code.charAt(6) >= '0' && code.charAt(6) <= '9') {
++                return code.charAt(6);
++            }
++
++            if (_CODE_MAP[code]) {
++                return _CODE_MAP[code];
++            }
++        }
++
+         // for keypress events we should return the character as is
+         if (e.type == 'keypress') {
+             var character = String.fromCharCode(e.which);

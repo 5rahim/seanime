@@ -10,7 +10,7 @@ import { useSeaCommand } from "@/app/(main)/_features/sea-command/sea-command"
 import { UpdateModal } from "@/app/(main)/_features/update/update-modal"
 import { useAutoDownloaderQueueCount } from "@/app/(main)/_hooks/autodownloader-queue-count"
 import { useWebsocketMessageListener } from "@/app/(main)/_hooks/handle-websockets"
-import { useMissingEpisodeCount } from "@/app/(main)/_hooks/missing-episodes-loader"
+import { useUnreadMissingEpisodeCount } from "@/app/(main)/_hooks/missing-episodes-loader"
 import { useCurrentUser, useServerStatus } from "@/app/(main)/_hooks/use-server-status"
 import { ConfirmationDialog, useConfirmationDialog } from "@/components/shared/confirmation-dialog"
 import { SeaLink } from "@/components/shared/sea-link"
@@ -171,7 +171,7 @@ function SidebarNavigation({ isCollapsed, containerRef }: { isCollapsed: boolean
     const { setSeaCommandOpen } = useSeaCommand()
 
     // Data
-    const missingEpisodeCount = useMissingEpisodeCount()
+    const missingEpisodeCount = useUnreadMissingEpisodeCount()
     const autoDownloaderQueueCount = useAutoDownloaderQueueCount()
 
     // Torrents

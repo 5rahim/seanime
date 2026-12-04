@@ -64,6 +64,8 @@ type Settings struct {
 type AppSettings struct {
 	// Proxy is the HTTP/SOCKS5 proxy URL used for the app's outbound HTTP traffic. Empty disables it.
 	Proxy string `gorm:"column:app_proxy" json:"proxy"`
+	// EnableLanczosImageResize enables high-quality (Lanczos) image resizing in the image proxy.
+	EnableLanczosImageResize bool `gorm:"column:app_enable_lanczos_image_resize" json:"enableLanczosImageResize"`
 }
 
 type AnilistSettings struct {

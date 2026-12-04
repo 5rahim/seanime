@@ -3912,6 +3912,7 @@ export type Models_AnilistSettings = {
  */
 export type Models_AppSettings = {
     proxy: string
+    enableLanczosImageResize: boolean
 }
 
 /**

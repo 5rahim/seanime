@@ -1,8 +1,9 @@
 {
   "name": "seanime-denshi",
-  "version": "3.10.5",
+  "version": "3.10.6",
   "description": "Electron-based Desktop client for Seanime",
   "main": "dist/main/index.js",
+  "desktopName": "seanime-denshi.desktop",
   "author": "5rahim <talkwithrahim@gmail.com>",
   "scripts": {
     "build:main": "tsc -p tsconfig.main.json && node scripts/build-preload.mjs",
@@ -107,10 +108,36 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "pacman",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "category": "Entertainment",
       "artifactName": "seanime-denshi-${version}_Linux_${arch}.${ext}",
+      "icon": "512x512.png",
+      "syncDesktopName": true,
       "desktop": {
         "entry": {
           "StartupWMClass": "seanime-denshi"
@@ -151,5 +178,6 @@
       "!**/{npm-debug.log,yarn.lock,.yarn-integrity,.yarn-metadata.json}"
     ]
   },
-  "private": true
+  "private": true,
+  "homepage": "https://seanime.app"
 }

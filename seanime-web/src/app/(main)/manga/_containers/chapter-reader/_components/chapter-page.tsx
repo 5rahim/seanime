@@ -17,6 +17,7 @@ type ChapterPageProps = {
     imageClass: string
     readingMode: string
     onFinishedLoading?: () => void
+    onPageDimensions?: (index: number, width: number, height: number) => void
     imageWidth?: number | string
     imageMaxWidth?: number | string
     containerMaxWidth?: number | string
@@ -35,6 +36,7 @@ export function ChapterPage(props: ChapterPageProps) {
         children,
         readingMode,
         onFinishedLoading,
+        onPageDimensions,
         imageWidth,
         imageMaxWidth,
         containerMaxWidth,
@@ -57,6 +59,13 @@ export function ChapterPage(props: ChapterPageProps) {
             onFinishedLoading()
         }
     }, [isLoaded])
+
+    React.useEffect(() => {
+        if (!isLoaded || !onPageDimensions) return
+        const image = ref.current
+        if (!image || image.naturalWidth <= 0 || image.naturalHeight <= 0) return
+        onPageDimensions(index, image.naturalWidth, image.naturalHeight)
+    }, [isLoaded, index, onPageDimensions])
 
     if (!page) return null
 

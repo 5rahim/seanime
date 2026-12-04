@@ -127,9 +127,14 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 	v1.Use(h.OptionalAuthMiddleware)
 	v1.Use(h.FeaturesMiddleware)
 
-	imageProxy := &util.ImageProxy{}
+	imageProxy := &util.ImageProxy{
+		ResizeEnabled: func() bool {
+			return app.Settings != nil && app.Settings.App != nil && app.Settings.App.EnableLanczosImageResize
+		},
+	}
 	if app.Config.Cache.Dir != "" {
 		imageProxy.CacheDir = filepath.Join(app.Config.Cache.Dir, "images")
+		imageProxy.StartCleanup()
 	}
 	v1.GET("/image-proxy", imageProxy.ProxyImage)
 

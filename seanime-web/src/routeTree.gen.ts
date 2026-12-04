@@ -11,6 +11,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as EmbedPlayerRouteImport } from './routes/embed-player'
 import { Route as MainRouteImport } from './routes/_main'
 import { Route as SplashscreenIndexRouteImport } from './routes/splashscreen/index'
 import { Route as MainIndexRouteImport } from './routes/_main/index'
@@ -63,6 +64,11 @@ const MainExtensionsPlaygroundIndexLazyRouteImport = createFileRoute(
   '/_main/extensions/playground/',
 )()
 
+const EmbedPlayerRoute = EmbedPlayerRouteImport.update({
+  id: '/embed-player',
+  path: '/embed-player',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MainRoute = MainRouteImport.update({
   id: '/_main',
   getParentRoute: () => rootRouteImport,
@@ -312,6 +318,7 @@ const MainOfflineEntryAnimeIndexRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof MainIndexRoute
+  '/embed-player': typeof EmbedPlayerRoute
   '/error-test': typeof MainErrorTestRoute
   '/test': typeof MainTestRoute
   '/splashscreen/': typeof SplashscreenIndexRoute
@@ -348,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/offline/entry/manga/': typeof MainOfflineEntryMangaIndexRoute
 }
 export interface FileRoutesByTo {
+  '/embed-player': typeof EmbedPlayerRoute
   '/error-test': typeof MainErrorTestRoute
   '/test': typeof MainTestRoute
   '/': typeof MainIndexRoute
@@ -387,6 +395,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_main': typeof MainRouteWithChildren
+  '/embed-player': typeof EmbedPlayerRoute
   '/_main/error-test': typeof MainErrorTestRoute
   '/_main/test': typeof MainTestRoute
   '/_main/': typeof MainIndexRoute
@@ -427,6 +436,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/embed-player'
     | '/error-test'
     | '/test'
     | '/splashscreen/'
@@ -463,6 +473,7 @@ export interface FileRouteTypes {
     | '/offline/entry/manga/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/embed-player'
     | '/error-test'
     | '/test'
     | '/'
@@ -501,6 +512,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_main'
+    | '/embed-player'
     | '/_main/error-test'
     | '/_main/test'
     | '/_main/'
@@ -540,6 +552,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   MainRoute: typeof MainRouteWithChildren
+  EmbedPlayerRoute: typeof EmbedPlayerRoute
   SplashscreenIndexRoute: typeof SplashscreenIndexRoute
   DocsIndexLazyRoute: typeof DocsIndexLazyRoute
   IssueReportIndexLazyRoute: typeof IssueReportIndexLazyRoute
@@ -550,6 +563,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/embed-player': {
+      id: '/embed-player'
+      path: '/embed-player'
+      fullPath: '/embed-player'
+      preLoaderRoute: typeof EmbedPlayerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_main': {
       id: '/_main'
       path: ''
@@ -874,6 +894,7 @@ const MainRouteWithChildren = MainRoute._addFileChildren(MainRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   MainRoute: MainRouteWithChildren,
+  EmbedPlayerRoute: EmbedPlayerRoute,
   SplashscreenIndexRoute: SplashscreenIndexRoute,
   DocsIndexLazyRoute: DocsIndexLazyRoute,
   IssueReportIndexLazyRoute: IssueReportIndexLazyRoute,

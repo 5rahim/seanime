@@ -16,13 +16,38 @@ function getImageProxyToken(password: string): string {
     return token
 }
 
-function proxyImageUrl(url: string): string {
+function withResizeParams(url: string, opts?: { width?: number; height?: number }) {
+    if (!opts?.width && !opts?.height) {
+        return url
+    }
+    const parsed = new URL(url, "http://localhost")
+    if (opts.width) {
+        parsed.searchParams.set("w", String(opts.width))
+    }
+    if (opts.height) {
+        parsed.searchParams.set("h", String(opts.height))
+    }
+    const result = parsed.toString()
+    return url.startsWith("/") ? result.replace("http://localhost", "") : result
+}
+
+function proxyImageUrl(url: string, opts?: { width?: number; height?: number }): string {
     const base = getServerBaseUrl()
+    const proxyUrlPrefix = `${base}${IMAGE_PROXY_ENDPOINT}`
+    if (url.startsWith(proxyUrlPrefix) || url.startsWith(IMAGE_PROXY_ENDPOINT)) {
+        return withResizeParams(url, opts)
+    }
     if (base && url.startsWith(base)) {
         return url
     }
 
     const params = new URLSearchParams({ url })
+    if (opts?.width) {
+        params.set("w", String(opts.width))
+    }
+    if (opts?.height) {
+        params.set("h", String(opts.height))
+    }
     if (typeof window !== "undefined") {
         const password = window.localStorage.getItem(SERVER_AUTH_TOKEN_STORAGE_KEY)
         if (password) {
@@ -36,7 +61,7 @@ function proxyImageUrl(url: string): string {
     return `${base}${IMAGE_PROXY_ENDPOINT}?${params.toString()}`
 }
 
-export function getImageUrl(path: string) {
+export function getImageUrl(path: string, opts?: { width?: number; height?: number }) {
     if (!path) {
         return path
     }
@@ -45,8 +70,12 @@ export function getImageUrl(path: string) {
         return `${getServerBaseUrl()}/${path.replace("{{LOCAL_ASSETS}}", "offline-assets")}`
     }
 
+    if (path.startsWith(IMAGE_PROXY_ENDPOINT)) {
+        return withResizeParams(path, opts)
+    }
+
     if (/^https?:\/\//i.test(path)) {
-        return proxyImageUrl(path)
+        return proxyImageUrl(path, opts)
     }
 
     return path

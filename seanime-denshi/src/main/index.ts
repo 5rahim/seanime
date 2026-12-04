@@ -953,6 +953,7 @@ function createMainWindow() {
     const windowOptions: Electron.BrowserWindowConstructorOptions = {
         ...savedPlacement.bounds, show: false,
         backgroundColor: "#111111",
+        icon: path.join(app.getAppPath(), "assets", "512x512.png"),
         acceptFirstMouse: false,
         webPreferences: {
             nodeIntegration: false,
@@ -1136,7 +1137,10 @@ function createMainWindow() {
 function createSplashScreen() {
     logStartupEvent("Creating splash screen")
     splashScreen = new BrowserWindow({
-        width: 800, height: 600, frame: false, resizable: false, show: false, backgroundColor: "#070707", webPreferences: {
+        width: 800, height: 600, frame: false, resizable: false, show: false, backgroundColor: "#070707",
+        title: "Seanime",
+        icon: path.join(app.getAppPath(), "assets", "512x512.png"),
+        webPreferences: {
             nodeIntegration: false, contextIsolation: true, sandbox: true,
         },
     })
@@ -1162,7 +1166,10 @@ function createSplashScreen() {
 
 function createCrashScreen() {
     crashScreen = new BrowserWindow({
-        width: 800, height: 600, frame: false, resizable: false, show: false, webPreferences: {
+        width: 800, height: 600, frame: false, resizable: false, show: false,
+        title: "Seanime",
+        icon: path.join(app.getAppPath(), "assets", "512x512.png"),
+        webPreferences: {
             nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(app.getAppPath(), "src/preload.js"),
         },
     })

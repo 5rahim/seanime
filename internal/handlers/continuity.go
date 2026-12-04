@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"net/http"
 	"seanime/internal/continuity"
 	"strconv"
 
@@ -42,8 +44,8 @@ func (h *Handler) HandleUpdateContinuityWatchHistoryItem(c echo.Context) error {
 //	@returns continuity.WatchHistoryItemResponse
 func (h *Handler) HandleGetContinuityWatchHistoryItem(c echo.Context) error {
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
-		return h.RespondWithError(c, err)
+	if err != nil || id <= 0 {
+		return h.RespondWithStatusError(c, http.StatusBadRequest, errors.New("invalid media id"))
 	}
 
 	if !h.App.ContinuityManager.GetSettings().WatchContinuityEnabled {

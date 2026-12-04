@@ -29,9 +29,11 @@ import { useUpdateEffect } from "react-use"
 
 export type MangaHorizontalReaderProps = {
     pageContainer: Manga_PageContainer | undefined
+    onNextChapter?: () => void
+    onPreviousChapter?: () => void
 }
 
-export function MangaHorizontalReader({ pageContainer }: MangaHorizontalReaderProps) {
+export function MangaHorizontalReader({ pageContainer, onNextChapter, onPreviousChapter }: MangaHorizontalReaderProps) {
     const containerRef = React.useRef<HTMLDivElement>(null)
     const pageWrapperRef = React.useRef<HTMLDivElement>(null)
 
@@ -60,7 +62,20 @@ export function MangaHorizontalReader({ pageContainer }: MangaHorizontalReaderPr
      */
     const [currentMapIndex, setCurrentMapIndex] = useAtom(__manga_currentPaginationMapIndexAtom)
 
-    useHydrateMangaPaginationMap(pageContainer)
+    const [measuredPageDimensions, setMeasuredPageDimensions] = React.useState<Record<number, { width: number, height: number }>>({})
+    const handlePageDimensions = React.useCallback((index: number, width: number, height: number) => {
+        setMeasuredPageDimensions(prev => {
+            if (prev[index]?.width === width && prev[index]?.height === height) return prev
+            return { ...prev, [index]: { width, height } }
+        })
+    }, [])
+    React.useEffect(() => {
+        setMeasuredPageDimensions({})
+    }, [pageContainer?.chapterId])
+    const allPagesMeasured = !!pageContainer?.pages?.length && Object.keys(measuredPageDimensions).length >= pageContainer.pages.length
+    const fallbackPageDimensions = readingMode === MangaReadingMode.DOUBLE_PAGE && allPagesMeasured ? measuredPageDimensions : undefined
+
+    useHydrateMangaPaginationMap(pageContainer, fallbackPageDimensions)
     useMangaReaderZoomWheel(containerRef)
 
     const { handlePageLoad } = useHandleChapterPageStatus(pageContainer)
@@ -84,15 +99,19 @@ export function MangaHorizontalReader({ pageContainer }: MangaHorizontalReaderPr
      */
     const onPaginate = React.useCallback((dir: "left" | "right") => {
         const shouldDecrement = dir === "left" && readingDirection === MangaReadingDirection.LTR || dir === "right" && readingDirection === MangaReadingDirection.RTL
+        const newIdx = shouldDecrement ? currentMapIndex - 1 : currentMapIndex + 1
 
-        setCurrentMapIndex((draft) => {
-            const newIdx = shouldDecrement ? draft - 1 : draft + 1
-            if (paginationMap.hasOwnProperty(newIdx)) {
-                return newIdx
-            }
-            return draft
-        })
-    }, [paginationMap, readingDirection])
+        if (Object.prototype.hasOwnProperty.call(paginationMap, newIdx)) {
+            setCurrentMapIndex(newIdx)
+            return
+        }
+
+        if (!shouldDecrement && !!paginationMap[currentMapIndex]) {
+            onNextChapter?.()
+        } else if (shouldDecrement && !!paginationMap[currentMapIndex]) {
+            onPreviousChapter?.()
+        }
+    }, [paginationMap, readingDirection, currentMapIndex, setCurrentMapIndex, onNextChapter, onPreviousChapter])
 
     /**
      * Key bindings for page navigation
@@ -115,7 +134,7 @@ export function MangaHorizontalReader({ pageContainer }: MangaHorizontalReaderPr
             mousetrap.unbind("up")
             mousetrap.unbind("down")
         }
-    }, [kbsPageLeft, kbsPageRight, paginationMap, readingDirection])
+    }, [kbsPageLeft, kbsPageRight, onPaginate])
 
     /**
      * Function to handle page navigation when the user clicks on the left or right side of the page
@@ -205,6 +224,7 @@ export function MangaHorizontalReader({ pageContainer }: MangaHorizontalReaderPr
                         onFinishedLoading={() => {
                             handlePageLoad(index)
                         }}
+                        onPageDimensions={readingMode === MangaReadingMode.DOUBLE_PAGE ? handlePageDimensions : undefined}
                         containerClass={cn(
                             "w-full h-[calc(100dvh-3rem)] scroll-div min-h-[200px] relative page",
                             hiddenBar && "h-dvh max-h-full",

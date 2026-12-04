@@ -92,6 +92,19 @@ export function ServerSettings(props: ServerSettingsProps) {
                 />
             </SettingsCard>
 
+            <SettingsCard title="Images">
+                <div data-settings-enable-lanczos-image-resize>
+                    <Field.Switch
+                        side="right"
+                        name="enableLanczosImageResize"
+                        label="High-quality image resizing"
+                        help="Use Lanczos resampling when downscaling cover images for sharper results."
+                        moreHelp="Warning: may slow down loading of images."
+                        icon={<LuImages className="" />}
+                    />
+                </div>
+            </SettingsCard>
+
             {(!isApiWorking && !isFetchingApiStatus) && (
                 <Alert
                     intent="warning-basic"

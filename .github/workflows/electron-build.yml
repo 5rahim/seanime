@@ -70,7 +70,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libnss3-dev libxss-dev libasound2-dev
+          sudo apt-get install -y libgtk-3-dev libnss3-dev libxss-dev libasound2-dev rpm fakeroot dpkg zstd libarchive-tools zsync xz-utils
 
       # Download the web folders
       # TODO Uncomment if building web

@@ -42,6 +42,9 @@ export default function Page() {
         }
         catch {
         }
+        return () => {
+            document.title = "Seanime"
+        }
     }, [mangaEntry])
 
     if (!mangaEntry || mangaEntryLoading) return <MediaEntryPageLoadingDisplay />

@@ -38,7 +38,6 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai/react"
 import mousetrap from "mousetrap"
 import React from "react"
 import { TbLayoutBottombarExpandFilled } from "react-icons/tb"
-import { toast } from "sonner"
 
 type ChapterDrawerProps = {
     entry: { media?: AL_BaseManga | undefined, mediaId: number, listData?: Manga_EntryListData }
@@ -96,7 +95,7 @@ export function ChapterReaderDrawer(props: ChapterDrawerProps) {
     const setCurrentPaginationMapIndex = useSetAtom(__manga_currentPaginationMapIndexAtom)
     const setIsLastPage = useSetAtom(__manga_isLastPageAtom)
 
-    const [readingMode, setReadingMode] = useAtom(__manga_readingModeAtom)
+    const readingMode = useAtomValue(__manga_readingModeAtom)
     const isLastPage = useAtomValue(__manga_isLastPageAtom)
     const kbsChapterLeft = useAtomValue(__manga_kbsChapterLeft)
     const kbsChapterRight = useAtomValue(__manga_kbsChapterRight)
@@ -163,28 +162,59 @@ export function ChapterReaderDrawer(props: ChapterDrawerProps) {
     const { mutate: updateProgress, isPending: isUpdatingProgress } = useUpdateMangaProgress(entry.mediaId)
 
     /**
-     * Switch back to PAGED mode if the page dimensions could not be fetched efficiently
-     */
-    React.useEffect(() => {
-        if (currentChapter) {
-            if (
-                readingMode === MangaReadingMode.DOUBLE_PAGE &&
-                !pageContainerLoading &&
-                !pageContainerError &&
-                (!pageContainer?.pageDimensions || Object.keys(pageContainer.pageDimensions).length === 0)
-            ) {
-                toast.error("Could not get page dimensions from this provider. Switching to paged mode.")
-                setReadingMode(MangaReadingMode.PAGED)
-            }
-        }
-    }, [currentChapter, pageContainer, pageContainerLoading, pageContainerError, readingMode])
-
-
-    /**
      * Get the previous and next chapters
      * Either can be undefined
      */
     const { previousChapter, nextChapter, goToChapter } = useHandleChapterPagination(entry.mediaId, chapterContainer)
+
+    const advancingToNextChapterRef = React.useRef(false)
+    const advancingToPreviousChapterRef = React.useRef(false)
+
+    /**
+     * Go to the next chapter from the last page, starting at its first page
+     */
+    const handleNextChapter = React.useCallback(() => {
+        if (!nextChapter || advancingToNextChapterRef.current) return
+
+        advancingToNextChapterRef.current = true
+        window.setTimeout(() => {
+            advancingToNextChapterRef.current = false
+        }, 1000)
+
+        if (currentMediaResumeKey) {
+            setResumeLocations(prev => {
+                if (!(currentMediaResumeKey in prev)) return prev
+                const next = { ...prev }
+                delete next[currentMediaResumeKey]
+                return next
+            })
+        }
+
+        goToChapter("next")
+    }, [nextChapter, currentMediaResumeKey, setResumeLocations, goToChapter])
+
+    /**
+     * Go to the previous chapter from the first page, starting at its first page
+     */
+    const handlePreviousChapter = React.useCallback(() => {
+        if (!previousChapter || advancingToPreviousChapterRef.current) return
+
+        advancingToPreviousChapterRef.current = true
+        window.setTimeout(() => {
+            advancingToPreviousChapterRef.current = false
+        }, 1000)
+
+        if (currentMediaResumeKey) {
+            setResumeLocations(prev => {
+                if (!(currentMediaResumeKey in prev)) return prev
+                const next = { ...prev }
+                delete next[currentMediaResumeKey]
+                return next
+            })
+        }
+
+        goToChapter("previous")
+    }, [previousChapter, currentMediaResumeKey, setResumeLocations, goToChapter])
 
     /**
      * Check if the progress should be updated
@@ -208,7 +238,7 @@ export function ChapterReaderDrawer(props: ChapterDrawerProps) {
             }, {
                 onSuccess: () => {
                     if (goToNext) {
-                        goToChapter("next")
+                        handleNextChapter()
                     }
                 },
             })
@@ -495,9 +525,9 @@ export function ChapterReaderDrawer(props: ChapterDrawerProps) {
                 ) : (pageContainerLoading)
                     ? (<LoadingSpinner containerClass="h-full" />)
                     : (readingMode === MangaReadingMode.LONG_STRIP
-                        ? (<MangaVerticalReader pageContainer={pageContainer} />)
+                        ? (<MangaVerticalReader pageContainer={pageContainer} onNextChapter={handleNextChapter} onPreviousChapter={handlePreviousChapter} />)
                         : (readingMode === MangaReadingMode.PAGED || readingMode === MangaReadingMode.DOUBLE_PAGE)
-                            ? (<MangaHorizontalReader pageContainer={pageContainer} />) : null)}
+                            ? (<MangaHorizontalReader pageContainer={pageContainer} onNextChapter={handleNextChapter} onPreviousChapter={handlePreviousChapter} />) : null)}
             </div>
         </Drawer>
     )

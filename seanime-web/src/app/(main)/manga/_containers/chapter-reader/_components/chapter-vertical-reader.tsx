@@ -27,6 +27,8 @@ import { useEffectOnce } from "react-use"
 
 export type MangaVerticalReaderProps = {
     pageContainer: Manga_PageContainer | undefined
+    onNextChapter?: () => void
+    onPreviousChapter?: () => void
 }
 
 export const ___manga_scrollSignalAtom = atom(0)
@@ -37,7 +39,7 @@ export const ___manga_scrollSignalAtom = atom(0)
  * This component is responsible for rendering the manga pages in a vertical layout.
  * It also handles the logic for scrolling and page navigation.
  */
-export function MangaVerticalReader({ pageContainer }: MangaVerticalReaderProps) {
+export function MangaVerticalReader({ pageContainer, onNextChapter, onPreviousChapter }: MangaVerticalReaderProps) {
 
     const containerRef = React.useRef<HTMLDivElement>(null)
     const setIsLastPage = useSetAtom(__manga_isLastPageAtom)
@@ -58,6 +60,13 @@ export function MangaVerticalReader({ pageContainer }: MangaVerticalReaderProps)
     useMangaReaderZoomWheel(containerRef)
 
     const { handlePageLoad } = useHandleChapterPageStatus(pageContainer)
+
+    const reachedBottomByWheelRef = React.useRef(false)
+    const reachedTopByWheelRef = React.useRef(false)
+    React.useEffect(() => {
+        reachedBottomByWheelRef.current = false
+        reachedTopByWheelRef.current = false
+    }, [pageContainer?.pages])
 
     /**
      * When the reader mounts (reading mode changes), scroll to the current page
@@ -124,14 +133,71 @@ export function MangaVerticalReader({ pageContainer }: MangaVerticalReaderProps)
         return () => containerRef.current?.removeEventListener("scroll", handleScroll)
     }, [containerRef.current])
 
+    // Navigate to the previous/next chapter when scrolling past the top/bottom
+    React.useEffect(() => {
+        const container = containerRef.current
+        if (!container) return
+
+        const handleWheel = (event: WheelEvent) => {
+            if (event.deltaY > 0) {
+                reachedTopByWheelRef.current = false
+
+                const atBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 2
+                if (!atBottom) {
+                    reachedBottomByWheelRef.current = false
+                    return
+                }
+
+                if (!reachedBottomByWheelRef.current) {
+                    reachedBottomByWheelRef.current = true
+                    return
+                }
+
+                event.preventDefault()
+                onNextChapter?.()
+                return
+            }
+
+            if (event.deltaY < 0) {
+                reachedBottomByWheelRef.current = false
+
+                if (container.scrollTop > 0) {
+                    reachedTopByWheelRef.current = false
+                    return
+                }
+
+                if (!reachedTopByWheelRef.current) {
+                    reachedTopByWheelRef.current = true
+                    return
+                }
+
+                event.preventDefault()
+                onPreviousChapter?.()
+            }
+        }
+
+        container.addEventListener("wheel", handleWheel, { passive: false })
+        return () => container.removeEventListener("wheel", handleWheel)
+    }, [onNextChapter, onPreviousChapter, pageContainer?.pages])
+
     // Page navigation
     React.useEffect(() => {
         mousetrap.bind("up", () => {
-            containerRef.current?.scrollBy({ top: -100, behavior: "smooth" })
+            const container = containerRef.current
+            if (container && container.scrollTop <= 0) {
+                onPreviousChapter?.()
+                return false
+            }
+            container?.scrollBy({ top: -100, behavior: "smooth" })
             return false
         })
         mousetrap.bind("down", () => {
-            containerRef.current?.scrollBy({ top: 100, behavior: "smooth" })
+            const container = containerRef.current
+            if (container && container.scrollTop + container.clientHeight >= container.scrollHeight - 2) {
+                onNextChapter?.()
+                return false
+            }
+            container?.scrollBy({ top: 100, behavior: "smooth" })
             return false
         })
 
@@ -140,7 +206,7 @@ export function MangaVerticalReader({ pageContainer }: MangaVerticalReaderProps)
             mousetrap.unbind("up")
             mousetrap.unbind("down")
         }
-    }, [paginationMap])
+    }, [paginationMap, onNextChapter, onPreviousChapter])
 
     /**
      * Key bindings for page navigation
@@ -150,13 +216,17 @@ export function MangaVerticalReader({ pageContainer }: MangaVerticalReaderProps)
             if (currentPageIndex > 0) {
                 const pageDiv = containerRef.current?.querySelector(`#page-${currentPageIndex - 1}`)
                 pageDiv?.scrollIntoView({ behavior: "smooth" })
+            } else {
+                onPreviousChapter?.()
             }
             return false
         })
         mousetrap.bind(kbsPageRight, () => {
-            if (pageContainer?.pages?.length && currentPageIndex < pageContainer?.pages?.length - 1) {
+            if (pageContainer?.pages?.length && currentPageIndex < pageContainer.pages.length - 1) {
                 const pageDiv = containerRef.current?.querySelector(`#page-${currentPageIndex + 1}`)
                 pageDiv?.scrollIntoView({ behavior: "smooth" })
+            } else if (pageContainer?.pages?.length) {
+                onNextChapter?.()
             }
             return false
         })
@@ -165,7 +235,7 @@ export function MangaVerticalReader({ pageContainer }: MangaVerticalReaderProps)
             mousetrap.unbind(kbsPageLeft)
             mousetrap.unbind(kbsPageRight)
         }
-    }, [kbsPageLeft, kbsPageRight, paginationMap])
+    }, [kbsPageLeft, kbsPageRight, paginationMap, currentPageIndex, pageContainer?.pages, onNextChapter, onPreviousChapter])
 
     return (
         <div

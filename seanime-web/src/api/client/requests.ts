@@ -240,6 +240,7 @@ export function useServerQuery<R, V = any>(
         params,
         data,
         muteError,
+        enabled = true,
         ...options
     }: ServerQueryProps<R | undefined, V>) {
 
@@ -247,6 +248,9 @@ export function useServerQuery<R, V = any>(
 
     const props = useQuery<R | undefined, SeaError>({
         queryFn: async () => {
+            // React Query treats `enabled` as "run when not false", so callers must pass a
+            // boolean and the query function must refuse to run when the query is disabled.
+            if (!enabled) return undefined
             return buildSeaQuery<R, V>({
                 endpoint: endpoint,
                 method: method,
@@ -255,6 +259,7 @@ export function useServerQuery<R, V = any>(
                 password: password,
             })
         },
+        enabled,
         ...options,
     })
 

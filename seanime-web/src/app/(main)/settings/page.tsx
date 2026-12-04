@@ -342,6 +342,7 @@ export default function Page() {
                                 await saveSettings({
                                     app: {
                                         proxy: data.proxy || "",
+                                        enableLanczosImageResize: data.enableLanczosImageResize ?? false,
                                     },
                                     library: {
                                         libraryPath: data.libraryPath,
@@ -567,6 +568,7 @@ export default function Page() {
                                 scannerMatchingThreshold: status?.settings?.library?.scannerMatchingThreshold ?? 0.5,
                                 scannerMatchingAlgorithm: status?.settings?.library?.scannerMatchingAlgorithm || "-",
                                 proxy: status?.settings?.app?.proxy || "",
+                                enableLanczosImageResize: status?.settings?.app?.enableLanczosImageResize ?? false,
                                 mangaLocalSourceDirectory: status?.settings?.manga?.mangaLocalSourceDirectory || "",
                                 mangaLocalSourceDirectories: status?.settings?.manga?.mangaLocalSourceDirectories ?? [],
                                 autoSyncToLocalAccount: status?.settings?.library?.autoSyncToLocalAccount ?? false,

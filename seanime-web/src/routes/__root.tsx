@@ -14,15 +14,23 @@ export const Route = createRootRouteWithContext<{
     queryClient: QueryClient
     store: ReturnType<typeof createStore>
 }>()({
-    component: () => (
-        <Template>
-            <CustomBackgroundImage />
-            <Outlet />
-            {/*<TanStackRouterDevtools />*/}
-        </Template>
-    ),
+    component: RootComponent,
     pendingComponent: LoadingOverlayWithLogo,
     pendingMs: 200,
     errorComponent: AppErrorBoundary,
     notFoundComponent: NotFound,
 })
+
+function RootComponent() {
+    if (typeof window !== "undefined" && window.location.pathname === "/embed-player") {
+        return <Outlet />
+    }
+
+    return (
+        <Template>
+            <CustomBackgroundImage />
+            <Outlet />
+            {/*<TanStackRouterDevtools />*/}
+        </Template>
+    )
+}

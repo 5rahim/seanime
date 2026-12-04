@@ -390,12 +390,21 @@ func (p *PluginPermissions) GetDescription() string {
 
 // GetNetworkAccessAllowedDomains for fetch binding.
 // If an empty slice is returned, nothing will be allowed.
+// AniList domains are always allowed for plugins with AniList permissions.
 func (p *PluginPermissions) GetNetworkAccessAllowedDomains() []string {
-	if p == nil || !p.HasNetworkAccess() {
+	if p == nil {
 		return []string{}
 	}
 
-	return p.Allow.NetworkAccess.AllowedDomains
+	allowed := make([]string, 0, len(p.Allow.NetworkAccess.AllowedDomains)+2)
+	if p.HasNetworkAccess() {
+		allowed = append(allowed, p.Allow.NetworkAccess.AllowedDomains...)
+	}
+	if slices.Contains(p.Scopes, PluginPermissionAnilist) || slices.Contains(p.Scopes, PluginPermissionAnilistToken) {
+		allowed = append(allowed, "graphql.anilist.co", "anilist.co")
+	}
+
+	return allowed
 }
 
 func (p *PluginPermissions) GetUnsafeFlags() map[PluginUnsafeFlag]struct{} {

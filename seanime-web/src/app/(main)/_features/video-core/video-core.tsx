@@ -440,7 +440,7 @@ const PlayerContent = React.memo<PlayerContentProps>(({
                             <video
                                 data-vc-element="video"
                                 data-video-core-element
-                                crossOrigin="anonymous"
+                                crossOrigin={state.playbackInfo?.playbackType === "url" ? undefined : "anonymous"}
                                 preload="auto"
                                 src={streamUrl && !streamUrl.includes(".m3u8") ? streamUrl : undefined}
                                 ref={combineRef}

@@ -142,6 +142,9 @@ export function AnimeEntryPage() {
         }
         catch {
         }
+        return () => {
+            document.title = "Seanime"
+        }
     }, [animeEntry])
 
     const mediaIdRef = React.useRef(mediaId)

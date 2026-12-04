@@ -14,6 +14,8 @@ import { getActiveMangaFilters, MangaEntryFilters } from "./manga-preferences"
 
 export type { MangaEntryFilters } from "./manga-preferences"
 
+const EMPTY_MANGA_FILTERS: MangaEntryFilters = { scanlators: [], language: "" }
+
 /**
  * Stores the selected provider for each manga entry
  */
@@ -274,7 +276,7 @@ export function useSelectedMangaFilters(
 
 
     return {
-        selectedFilters: storedFilters[key] || { scanlators: [], language: "" },
+        selectedFilters: storedFilters[key] || EMPTY_MANGA_FILTERS,
         setSelectedScanlator: ({ mId, scanlators }: { mId: Nullish<string | number>, scanlators: string[] }) => {
             if (!mId || !selectedProvider) return
             const language = storedFilters[key]?.language ?? ""

@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"time"
+
 	"seanime/internal/api/anilist"
 	"seanime/internal/continuity"
 	"seanime/internal/database/db"
@@ -47,6 +49,7 @@ import (
 	"seanime/internal/videocore"
 
 	"github.com/cli/browser"
+	"github.com/goccy/go-json"
 	"github.com/rs/zerolog"
 )
 
@@ -891,6 +894,40 @@ func (a *App) InitOrRefreshDummyDebridSettings() {
 	a.SecondarySettings.DummyDebrid = settings
 }
 
+// refreshAnilistAccountViewer refreshes the stored viewer so changes made on AniList
+// (such as the profile picture) are picked up without signing in again.
+func (a *App) refreshAnilistAccountViewer(acc *models.Account) {
+	if acc == nil || acc.Token == "" {
+		return
+	}
+
+	viewer, err := a.AnilistClientRef.Get().GetViewer(context.Background())
+	if err != nil || viewer.GetViewer() == nil || viewer.Viewer.Name == "" {
+		if err != nil {
+			a.Logger.Debug().Err(err).Msg("app: Failed to refresh AniList viewer")
+		}
+		return
+	}
+
+	bytes, err := json.Marshal(viewer.Viewer)
+	if err != nil {
+		return
+	}
+
+	_, err = a.Database.UpsertAccount(&models.Account{
+		BaseModel: models.BaseModel{
+			ID:        1,
+			UpdatedAt: time.Now(),
+		},
+		Username: viewer.Viewer.Name,
+		Token:    acc.Token,
+		Viewer:   bytes,
+	})
+	if err != nil {
+		a.Logger.Warn().Err(err).Msg("app: Failed to save refreshed AniList viewer")
+	}
+}
+
 // InitOrRefreshAnilistData will initialize the Anilist anime collection and the account.
 // This function should be called after App.Database is initialized and after settings are updated.
 func (a *App) InitOrRefreshAnilistData() {
@@ -917,6 +954,8 @@ func (a *App) InitOrRefreshAnilistData() {
 	a.Logger.Info().Msg("app: Authenticated to AniList")
 
 	go func() {
+		a.refreshAnilistAccountViewer(acc)
+
 		_, err = a.RefreshAnimeCollection()
 		if err != nil {
 			a.Logger.Error().Err(err).Msg("app: Failed to fetch Anilist anime collection")

@@ -1,6 +1,7 @@
 package limiter
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -12,6 +13,9 @@ func NewAnilistLimiter() *Limiter {
 	//return NewLimiter(6*time.Second, 8)
 	return NewLimiter(10*time.Second, 5)
 }
+
+// SharedAnilistLimiter allows 2 requests, then waits 1.5s before the next pair (~80/min).
+var SharedAnilistLimiter = NewLimiter(1500*time.Millisecond, 2)
 
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -38,17 +42,30 @@ func NewLimiter(tick time.Duration, count uint) *Limiter {
 }
 
 func (l *Limiter) Wait() {
+	_ = l.WaitContext(context.Background())
+}
+
+func (l *Limiter) WaitContext(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	last := &l.entries[l.index]
 	next := last.Add(l.tick)
 	now := time.Now()
 	if now.Before(next) {
-		time.Sleep(next.Sub(now))
+		timer := time.NewTimer(next.Sub(now))
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
+
 	*last = time.Now()
 	l.index = l.index + 1
 	if l.index == l.count {
 		l.index = 0
 	}
+	return nil
 }

@@ -95,10 +95,11 @@ export function ElectronUpdateModal(props: UpdateModalProps) {
                 }
             })
 
-            const removeUpdateError = window.electron.on("update-error", (error: string) => {
+            const removeUpdateError = window.electron.on("update-error", (error: unknown) => {
                 logger("ELECTRON").error("Update error", error)
                 if (!isMacOS) {
-                    toast.error(`Update error: ${error}`)
+                    const message = typeof error === "string" ? error : (error as { message?: string })?.message || "Unknown error"
+                    toast.error(`Update error: ${message}`)
                     setIsUpdating(false)
                     setIsDownloading(false)
                 }

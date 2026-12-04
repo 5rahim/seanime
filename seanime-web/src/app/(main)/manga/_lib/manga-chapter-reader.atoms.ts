@@ -59,7 +59,7 @@ export const __manga_resumeLocationsAtom = atomWithStorage<Record<string, MangaR
     { getOnInit: true },
 )
 
-export const __manga_hiddenBarAtom = atom(false)
+export const __manga_hiddenBarAtom = atomWithStorage<boolean>("sea-manga-hidden-bar", false, undefined, { getOnInit: true })
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

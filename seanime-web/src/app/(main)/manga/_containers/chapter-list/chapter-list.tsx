@@ -123,6 +123,11 @@ export function ChapterList(props: ChapterListProps) {
         return !!chapterNumber && chapterNumber > entry.listData?.progress
     }, [chapterIdToNumbersMap, chapterContainer, entry])
 
+    const isChapterRead = React.useCallback((chapter: HibikeManga_ChapterDetails) => {
+        const chapterNumber = chapterIdToNumbersMap.get(chapter.id)
+        return !!entry.listData?.progress && !!chapterNumber && chapterNumber <= entry.listData.progress
+    }, [chapterIdToNumbersMap, entry.listData?.progress])
+
     /**
      * Chapter columns
      */
@@ -131,6 +136,7 @@ export function ChapterList(props: ChapterListProps) {
             accessorKey: "title",
             header: "Name",
             size: 90,
+            cell: ({ row }) => <span className={isChapterRead(row.original) ? "opacity-50" : ""}>{row.original.title}</span>,
         },
         ...(selectedExtension?.settings?.supportsMultiScanlator ? [{
             id: "scanlator",
@@ -138,7 +144,7 @@ export function ChapterList(props: ChapterListProps) {
             size: 30,
             accessorFn: (row: any) => row.scanlator,
             enableSorting: true,
-            cell: ({ getValue }: any) => <span className="text-sm text-[--muted]">{getValue()}</span>,
+            cell: ({ getValue, row }: any) => <span className={`text-sm text-[--muted] ${isChapterRead(row.original) ? "opacity-50" : ""}`}>{getValue()}</span>,
         }] : []),
         ...(selectedExtension?.settings?.supportsMultiLanguage ? [{
             id: "language",
@@ -146,7 +152,7 @@ export function ChapterList(props: ChapterListProps) {
             size: 40,
             accessorFn: (row: any) => LANGUAGES_LIST[row.language]?.nativeName || row.language,
             enableSorting: true,
-            cell: ({ getValue }: any) => <span className="text-sm text-[--muted]">{getValue()}</span>,
+            cell: ({ getValue, row }: any) => <span className={`text-sm text-[--muted] ${isChapterRead(row.original) ? "opacity-50" : ""}`}>{getValue()}</span>,
         }] : []),
         {
             id: "number",
@@ -156,6 +162,7 @@ export function ChapterList(props: ChapterListProps) {
             accessorFn: (row) => {
                 return chapterIdToNumbersMap.get(row.id)
             },
+            cell: ({ getValue, row }) => <span className={isChapterRead(row.original) ? "opacity-50" : ""}>{getValue() as number}</span>,
         },
         {
             id: "_actions",
@@ -164,7 +171,7 @@ export function ChapterList(props: ChapterListProps) {
             enableGlobalFilter: false,
             cell: ({ row }) => {
                 return (
-                    <div className="flex justify-end gap-2 items-center w-full">
+                    <div className={`flex justify-end gap-2 items-center w-full ${isChapterRead(row.original) ? "opacity-50" : ""}`}>
                         {(!isChapterLocal(row.original) && !isChapterDownloaded(row.original) && !isChapterQueued(row.original)) && <IconButton
                             intent="gray-basic"
                             size="sm"
@@ -190,7 +197,7 @@ export function ChapterList(props: ChapterListProps) {
                 )
             },
         },
-    ]), [chapterIdToNumbersMap, selectedExtension, isSendingDownloadRequest, isChapterDownloaded, downloadData, mediaId])
+    ]), [chapterIdToNumbersMap, selectedExtension, isSendingDownloadRequest, isChapterDownloaded, downloadData, mediaId, isChapterRead])
 
     const unreadChapters = React.useMemo(() => chapterContainer?.chapters?.filter(ch => retainUnreadChapters(ch)) ?? [], [chapterContainer, entry])
     const allChapters = React.useMemo(() => chapterContainer?.chapters?.toReversed() ?? [], [chapterContainer])
@@ -207,13 +214,6 @@ export function ChapterList(props: ChapterListProps) {
             : "chapters"} to the download queue?`,
         onConfirm: () => downloadChapters(downloadableUnreadChapters),
     })
-
-    /**
-     * Set "showUnreadChapter" state if there are unread chapters
-     */
-    React.useLayoutEffect(() => {
-        setShowUnreadChapter(!!unreadChapters.length)
-    }, [unreadChapters?.length])
 
     /**
      * Filter chapters based on state
@@ -537,6 +537,7 @@ export function ChapterList(props: ChapterListProps) {
                                                 pageIndex: 0,
                                                 pageSize: 10,
                                             },
+                                            sorting: [{ id: "number", desc: false }],
                                         }}
                                         state={{
                                             rowSelection,

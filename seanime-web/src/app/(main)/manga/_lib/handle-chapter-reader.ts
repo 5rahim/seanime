@@ -2,6 +2,7 @@ import { Manga_ChapterContainer, Manga_PageContainer, Nullish } from "@/api/gene
 import { manga_doFlashAction } from "@/app/(main)/manga/_containers/chapter-reader/manga-reader-action-display"
 import { useMangaEntryDownloadedChapters } from "@/app/(main)/manga/_lib/handle-manga-downloads"
 import { getDecimalFromChapter, isChapterAfter, isChapterBefore } from "@/app/(main)/manga/_lib/handle-manga-utils"
+import { buildMangaPaginationMap } from "@/app/(main)/manga/_lib/manga-pagination"
 import {
     __manga_currentPageIndexAtom,
     __manga_currentPaginationMapIndexAtom,
@@ -247,7 +248,10 @@ export function useHandleChapterPagination(mId: Nullish<string | number>, chapte
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 
-export function useHydrateMangaPaginationMap(pageContainer?: Manga_PageContainer) {
+export function useHydrateMangaPaginationMap(
+    pageContainer?: Manga_PageContainer,
+    fallbackPageDimensions?: Record<number, { width: number, height: number }>,
+) {
     // Current chapter
     const selectedChapter = useAtomValue(__manga_selectedChapterAtom)
     const readingMode = useAtomValue(__manga_readingModeAtom)
@@ -268,77 +272,18 @@ export function useHydrateMangaPaginationMap(pageContainer?: Manga_PageContainer
     React.useEffect(() => {
         if (!pageContainer?.pages?.length) return
 
-        let _map = {} as Record<number, number[]>
-        /**
-         * Setting [paginationMap]
-         * If the reading mode is PAGED or the page dimensions are not set, we display each page individually.
-         * i.e. [0], [1], [2], [3], ...
-         */
-        if (
-            readingMode === MangaReadingMode.PAGED
-            || readingMode === MangaReadingMode.LONG_STRIP
-            || (!pageContainer.pageDimensions || Object.keys(pageContainer.pageDimensions).length === 0)
-        ) {
-            let i = 0
-            while (i < pageContainer?.pages?.length) {
-                _map[i] = [i]
-                i++
-            }
-            setPaginationMap(_map)
-        } else {
-            // \/ Double Page logic
-
-            /**
-             * Get the recurring width of the pages to determine the threshold for displaying full spreads.
-             */
-            let fullSpreadThreshold = 2000
-            const recWidth = getRecurringNumber(Object.values(pageContainer.pageDimensions).map(n => n.width))
-            if (!!recWidth && recWidth > 0) {
-                fullSpreadThreshold = recWidth + 50 // Add padding to the width to account for any discrepancies
-            }
-
-            const map = new Map<number, number[]>()
-
-            /**
-             * Hydrate the map with the page indexes to display.
-             * This basically groups pages with the same width together.
-             * Pages with a width greater than [fullSpreadThreshold] are displayed individually.
-             * e.g. If Page index 2 has a larger width -> [0, 1], [2], [3, 4], ...
-             */
-            let i = 0
-            let mapI = 0
-            while (i < pageContainer.pages.length) {
-
-                if (doublePageOffset > 0 && i + 1 <= doublePageOffset) {
-                    map.set(mapI, [pageContainer.pages[i].index])
-                    i++
-                    mapI++
-                    continue
-                }
-
-                const width = pageContainer.pageDimensions?.[i]?.width || 0
-                if (width > fullSpreadThreshold) {
-                    map.set(mapI, [pageContainer.pages[i].index])
-                    i++
-                } else if (
-                    !!pageContainer.pages[i + 1]
-                    && !(!!pageContainer.pageDimensions?.[i + 1]?.width && pageContainer.pageDimensions?.[i + 1]?.width > fullSpreadThreshold)
-                ) {
-                    map.set(mapI, [pageContainer.pages[i].index, pageContainer.pages[i + 1].index])
-                    i += 2
-                } else {
-                    map.set(mapI, [pageContainer.pages[i].index])
-                    i++
-                }
-                mapI++
-            }
-            map.forEach((value, key) => {
-                _map[key] = value
-            })
-            // Set the pagination map to the newly created map
-            setPaginationMap(_map)
-            map.clear()
+        const pageDimensions = {
+            ...(pageContainer.pageDimensions ?? {}),
+            ...(fallbackPageDimensions ?? {}),
         }
+
+        const _map = buildMangaPaginationMap(
+            pageContainer.pages.length,
+            pageDimensions,
+            readingMode,
+            doublePageOffset,
+        )
+        setPaginationMap(_map)
 
         /**
          * This handles navigating to the correct map index when switching reading modes
@@ -356,7 +301,7 @@ export function useHydrateMangaPaginationMap(pageContainer?: Manga_PageContainer
         // Set the current map index to the map index to scroll to
         setCurrentMapIndex(mapIndexToScroll)
 
-    }, [pageContainer?.pages, readingMode, selectedChapter, doublePageOffset])
+    }, [pageContainer?.pages, readingMode, selectedChapter, doublePageOffset, fallbackPageDimensions])
 
 }
 
@@ -736,26 +681,4 @@ export function useSwitchSettingsWithKeys() {
             mousetrap.unbind("shift+left")
         }
     }, [readingMode, readingDirection, pageFit, pageStretch, doublePageOffset])
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-function getRecurringNumber(arr: number[]): number | undefined {
-    const counts = new Map<number, number>()
-
-    arr.forEach(num => {
-        counts.set(num, (counts.get(num) || 0) + 1)
-    })
-
-    let highestCount = 0
-    let highestNumber: number | undefined
-
-    counts.forEach((count, num) => {
-        if (count > highestCount) {
-            highestCount = count
-            highestNumber = num
-        }
-    })
-
-    return highestNumber
 }

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"seanime/internal/events"
 	"seanime/internal/util"
+	"seanime/internal/util/limiter"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -499,6 +500,10 @@ func doAniListRequestWithRetries(
 				return nil, rlRemainingStr, fmt.Errorf("failed to get request body: %w", err)
 			}
 			req.Body = newBody
+		}
+
+		if err := limiter.SharedAnilistLimiter.WaitContext(req.Context()); err != nil {
+			return nil, rlRemainingStr, err
 		}
 
 		resp, err = client.Do(req)
