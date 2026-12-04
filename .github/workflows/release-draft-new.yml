@@ -346,9 +346,11 @@ jobs:
           if [ -f ./artifacts/seanime-denshi-${{ env.VERSION }}_MacOS_x64.dmg.blockmap ]; then
               mv ./artifacts/seanime-denshi-${{ env.VERSION }}_MacOS_x64.dmg.blockmap ./seanime-denshi-${{ env.VERSION }}_MacOS_x64.dmg.blockmap
           fi
-          if [ -f ./artifacts/seanime-denshi-${{ env.VERSION }}_Linux_x86_64.AppImage ]; then
-              mv ./artifacts/seanime-denshi-${{ env.VERSION }}_Linux_x86_64.AppImage ./seanime-denshi-${{ env.VERSION }}_Linux_x86_64.AppImage
-          fi
+          for file in ./artifacts/seanime-denshi-${{ env.VERSION }}_Linux_*; do
+              if [ -f "$file" ]; then
+                  mv "$file" .
+              fi
+          done
           if [ -f ./artifacts/seanime-denshi-${{ env.VERSION }}_Windows_x64.exe ]; then
               mv ./artifacts/seanime-denshi-${{ env.VERSION }}_Windows_x64.exe ./seanime-denshi-${{ env.VERSION }}_Windows_x64.exe
           fi
@@ -407,7 +409,7 @@ jobs:
             seanime-denshi-${{ env.VERSION }}_MacOS_arm64.zip.blockmap
             seanime-denshi-${{ env.VERSION }}_MacOS_arm64.dmg
             seanime-denshi-${{ env.VERSION }}_MacOS_arm64.dmg.blockmap
-            seanime-denshi-${{ env.VERSION }}_Linux_x86_64.AppImage
+            seanime-denshi-${{ env.VERSION }}_Linux_*
             seanime-denshi-${{ env.VERSION }}_Windows_x64.exe
             seanime-denshi-${{ env.VERSION }}_Windows_x64.exe.blockmap
             # Server builds

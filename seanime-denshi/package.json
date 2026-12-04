@@ -1,6 +1,6 @@
 {
   "name": "seanime-denshi",
-  "version": "3.10.7",
+  "version": "3.10.8",
   "description": "Electron-based Desktop client for Seanime",
   "main": "dist/main/index.js",
   "desktopName": "seanime-denshi.desktop",
