@@ -46,7 +46,7 @@ jobs:
 
     steps:
       - name: Checkout code and submodules 📂
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
       #          submodules: recursive
@@ -54,7 +54,7 @@ jobs:
       #          token: ${{ secrets.SUBMODULE_PAT }}
 
       - name: Setup Node.js 📦
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
 
@@ -75,7 +75,7 @@ jobs:
       # Download the web folders
       # TODO Uncomment if building web
       - name: Download web folder artifact 📥
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: web-denshi
           path: web-denshi
@@ -95,7 +95,7 @@ jobs:
 
       # Download the server binaries based on matrix.go_binary_id
       - name: Download server binaries 📥
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: go-${{ matrix.go_binary_id }}
           path: ./seanime-denshi/binaries
@@ -155,7 +155,7 @@ jobs:
 
       # Upload the artifacts
       - name: Upload Electron artifacts 📤
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: electron-${{ matrix.id }}
           path: |
