@@ -99,7 +99,7 @@ export function useHandleDownloadMangaChapter(mediaId: string | undefined | null
                     mediaId: Number(mediaId),
                     provider: selectedProvider,
                     chapterIds: chapters.map(ch => ch.id),
-                    startNow: false,
+                    startNow: true,
                 }, {
                     onSuccess: () => {
                         toast.success("Chapters added to download queue")

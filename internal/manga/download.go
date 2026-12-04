@@ -208,15 +208,23 @@ func (d *Downloader) DownloadChapter(opts DownloadChapterOptions) error {
 	}
 
 	// Add the chapter to the download queue
-	return d.chapterDownloader.AddToQueue(chapter_downloader.DownloadOptions{
+	err = d.chapterDownloader.AddToQueue(chapter_downloader.DownloadOptions{
 		DownloadID: chapter_downloader.DownloadID{
 			Provider:      opts.Provider,
 			MediaId:       opts.MediaId,
 			ChapterId:     opts.ChapterId,
 			ChapterNumber: manga_providers.GetNormalizedChapter(chapter.Chapter),
 		},
-		Pages: pageContainer.Pages,
+		Pages:    pageContainer.Pages,
+		StartNow: opts.StartNow,
 	})
+	if err != nil {
+		return err
+	}
+	if opts.StartNow {
+		d.chapterDownloader.Run()
+	}
+	return nil
 }
 
 // DeleteChapter is called by the client to delete a downloaded chapter.
