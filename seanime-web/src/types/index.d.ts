@@ -68,6 +68,7 @@ declare global {
             clipboard: {
                 writeText: (text: string) => Promise<void>;
             };
+            getDroppedFilePath?: (file: File) => string | null;
             checkForUpdates: () => Promise<any>;
             installUpdate: () => Promise<any>;
             killServer: () => Promise<any>;

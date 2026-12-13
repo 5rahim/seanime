@@ -1,3 +1,4 @@
+import { MkvShelf } from "../mkv-drop/mkv-drop"
 import { AL_ListRecentAnime_Page_AiringSchedules, Anime_ScheduleItem, Models_HomeItem } from "@/api/generated/types"
 import { useAnilistListAnime, useAnilistListRecentAiringAnime } from "@/api/hooks/anilist.hooks"
 import { useGetLibraryCollection } from "@/api/hooks/anime_collection.hooks"
@@ -179,6 +180,7 @@ export function HomeScreen() {
                     )}
                 />
 
+                <MkvShelf />
                 <div className="text-center space-y-6 py-10 z-[10] relative">
                     <h2>Your home screen is empty</h2>
 
@@ -316,6 +318,7 @@ export function HomeScreen() {
                 )}
             />
 
+            <MkvShelf />
             {/*Custom Library Banner*/}
             {(!!ts.libraryScreenCustomBannerImage
                 && ts.libraryScreenBannerType === ThemeLibraryScreenBannerType.Custom

@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron")
+const { contextBridge, ipcRenderer, webUtils } = require("electron")
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
@@ -98,6 +98,19 @@ contextBridge.exposeInMainWorld(
         // Clipboard
         clipboard: {
             writeText: (text) => ipcRenderer.invoke("clipboard:writeText", text)
+        },
+
+        // File utilities
+        getDroppedFilePath: (file) => {
+            if (!file || typeof webUtils?.getPathForFile !== "function") {
+                return null
+            }
+            try {
+                const filePath = webUtils.getPathForFile(file)
+                return typeof filePath === "string" && filePath.length > 0 ? filePath : null
+            } catch {
+                return null
+            }
         },
 
         // Update functions

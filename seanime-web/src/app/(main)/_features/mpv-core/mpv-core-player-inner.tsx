@@ -30,6 +30,8 @@ import { useVideoCoreInSight, vc_inSight_open, VideoCoreInSight } from "@/app/(m
 
 import { useVideoCorePlaylist, useVideoCorePlaylistSetup } from "@/app/(main)/_features/video-core/video-core-playlist"
 import { vc_formatTime } from "@/app/(main)/_features/video-core/video-core.utils"
+import { isDroppedMkv } from "../mkv-drop/mkv-history"
+import { MkvControls, useMkvCheckpoint } from "../mkv-drop/mkv-session"
 import { useWebsocketMessageListener, useWebsocketSender } from "@/app/(main)/_hooks/handle-websockets"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
 import { PlaybackPlayPill } from "@/app/(main)/entry/_containers/torrent-stream/playback-play-pill"
@@ -694,7 +696,26 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         applyShaderSettings(player)
     }, [player, applyShaderSettings])
 
+    const saveMkv = useMkvCheckpoint()
+    React.useEffect(() => {
+        const info = state.playbackInfo
+        if (!isDroppedMkv(info)) return
+        const flush = () => {
+            if (infoRef.current === info && metadataReadyRef.current && !endedRef.current) {
+                saveMkv(info, currentTimeRef.current, durationRef.current)
+            }
+        }
+        const timer = window.setInterval(flush, 3000)
+        window.addEventListener("pagehide", flush)
+        return () => {
+            flush()
+            window.clearInterval(timer)
+            window.removeEventListener("pagehide", flush)
+        }
+    }, [state.playbackInfo, saveMkv])
+
     const sendEvent = React.useCallback((type: string, payload: unknown = {}) => {
+        if (isDroppedMkv(infoRef.current)) return
         sendMessage({
             type: WSEvents.MPVCORE,
             payload: { clientId, type, payload },
@@ -725,6 +746,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         if (terminatingRef.current) return
         terminatingRef.current = true
         const info = infoRef.current
+        if (!endedRef.current && metadataReadyRef.current) {
+            saveMkv(info, currentTimeRef.current, durationRef.current)
+        }
         sessionTokenRef.current += 1
         suppressEndRef.current = true
         endedRef.current = true
@@ -772,7 +796,7 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                 resetMiniPlayerTimerRef.current = null
             }, 550)
         }, 700)
-    }, [clientId, player, sendEvent, setBuffering, setCurrentTime, setDuration, setState, setTracks])
+    }, [clientId, player, sendEvent, saveMkv, setBuffering, setCurrentTime, setDuration, setState, setTracks])
 
     useWebsocketMessageListener<MpvCoreEnvelope>({
         type: WSEvents.MPVCORE,
@@ -1008,6 +1032,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     useMpvPrismEvent(player, "paused", event => {
         setPaused(event.paused)
         if (!metadataReadyRef.current) return
+        if (event.paused && !endedRef.current) {
+            saveMkv(infoRef.current, currentTimeRef.current, durationRef.current)
+        }
         sendEvent(event.paused ? "paused" : "resumed", { ...statusPayload(), paused: event.paused })
     })
     useMpvPrismEvent(player, "speed", event => {
@@ -1067,6 +1094,11 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         if (endedRef.current || suppressEndRef.current) return
         endedRef.current = true
         log.info("Playback reached EOF. Source =", source, "autoNext =", autoNext)
+        if (isDroppedMkv(infoRef.current)) {
+            saveMkv(infoRef.current, currentTimeRef.current, durationRef.current, true)
+            void terminate("end of local file")
+            return
+        }
         sendEvent("ended", { autoNext })
         if (autoNext && !isGlobalPlaylistActive && !infoRef.current?.isNakamaWatchParty) {
             playEpisode("next")
@@ -1113,7 +1145,10 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                 setTracks(finalTracks)
                 selectedTracksForPlaybackIdRef.current = null
                 await selectPreferredTracks(finalTracks)
-                const restoreTime = info.initialState?.currentTime
+                const requestedTime = info.initialState?.currentTime
+                const restoreTime = isDroppedMkv(info) && requestedTime && requestedTime >= Number(nextDuration)
+                    ? 0
+                    : requestedTime
                 log.info("Restoring playback state:", {
                     restoreTime,
                     volume,
@@ -1169,6 +1204,10 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         }
         if (event.error) {
             setBuffering(false)
+            if (isDroppedMkv(infoRef.current)) setState(draft => {
+                draft.loadingState = null
+                draft.playbackError = "Could not open this MKV. Check that the file is still available."
+            })
             sendEvent("player-error", { error: event.error })
             return
         }
@@ -1898,6 +1937,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                                         isMobile={false}
                                         isMiniPlayer={state.miniPlayer}
                                     />
+                                    {!state.miniPlayer && isDroppedMkv(state.playbackInfo) && (
+                                        <MkvControls path={state.playbackInfo?.streamPath} time={currentTime} />
+                                    )}
                                     {hasPreviousEpisode && (
                                         <MediaCorePreviousButton
                                             onClick={() => playEpisode("previous")}

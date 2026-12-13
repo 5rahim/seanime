@@ -1,3 +1,6 @@
+import { MkvDropManager } from "../mkv-drop/mkv-drop"
+import { mpvCore_stateAtom } from "../mpv-core/mpv-core.atoms"
+import { useAtomValue } from "jotai"
 import { ScanProgressBar } from "@/app/(main)/_features/anime-library/_containers/scan-progress-bar"
 import { ScannerModal } from "@/app/(main)/_features/anime-library/_containers/scanner-modal"
 import { ErrorExplainer } from "@/app/(main)/_features/error-explainer/error-explainer"
@@ -49,6 +52,7 @@ const NativePlayerLazyWrapper = React.lazy(() => import("@/app/(main)/_features/
 
 export const MainLayout = ({ children }: { children: React.ReactNode }) => {
     const serverStatus = useServerStatus()
+    const mpvActive = useAtomValue(mpvCore_stateAtom).active
 
     return (
         <>
@@ -68,11 +72,12 @@ export const MainLayout = ({ children }: { children: React.ReactNode }) => {
             <IssueReport />
             <ErrorExplainer />
             <SeaCommand />
+            {__isElectronDesktop__ && <MkvDropManager />}
 
             <PluginManager />
             {(__isElectronDesktop__) && (
                 <React.Suspense fallback={null}>
-                    {serverStatus?.settings?.mediaPlayer?.mpvPrismEnabled ? (
+                    {serverStatus?.settings?.mediaPlayer?.mpvPrismEnabled || mpvActive ? (
                         <MpvCoreLazyWrapper />
                     ) : (
                         <NativePlayerLazyWrapper />
