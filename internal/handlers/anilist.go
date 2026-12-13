@@ -7,6 +7,8 @@ import (
 	"seanime/internal/platforms/shared_platform"
 	"seanime/internal/util/result"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -97,6 +99,41 @@ func (h *Handler) HandleGetRawAnimeCollectionTags(c echo.Context) error {
 	return h.RespondWithData(c, tags)
 }
 
+var watchedRelationsCache atomic.Pointer[anilist.WatchedFranchiseRelations]
+
+// HandleGetAnimeCollectionRelations
+//
+//	@summary returns watched anime IDs and their direct franchise relation IDs for Search season filtering.
+//	@route /api/v1/anilist/collection/relations [GET]
+//	@returns anilist.WatchedFranchiseRelations
+func (h *Handler) HandleGetAnimeCollectionRelations(c echo.Context) error {
+	h.App.OnRefreshAnilistCollectionFuncs.Set("HandleGetAnimeCollectionRelations", func() {
+		watchedRelationsCache.Store(nil)
+	})
+
+	if cached := watchedRelationsCache.Load(); cached != nil {
+		return h.RespondWithData(c, cached)
+	}
+
+	userName := h.App.GetUsername()
+	if userName == "" || h.App.GetUser().IsSimulated {
+		return h.RespondWithData(c, &anilist.WatchedFranchiseRelations{
+			WatchedIDs:        []int{},
+			WatchedRelatedIDs: []int{},
+		})
+	}
+
+	animeCollection, err := h.App.AnilistPlatformRef.Get().GetAnimeCollectionWithRelations(c.Request().Context())
+	if err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	relations := anilist.ExtractWatchedFranchiseRelations(animeCollection)
+	watchedRelationsCache.Store(relations)
+
+	return h.RespondWithData(c, relations)
+}
+
 // HandleEditAnilistListEntry
 //
 //	@summary updates the user's list entry on Anilist.
@@ -143,6 +180,102 @@ func (h *Handler) HandleEditAnilistListEntry(c echo.Context) error {
 	default:
 		_, _ = h.App.RefreshAnimeCollection()
 		_, _ = h.App.RefreshMangaCollection()
+	}
+
+	return h.RespondWithData(c, true)
+}
+
+var viewerCustomListsCache atomic.Pointer[anilist.UserCustomLists]
+
+// HandleGetAnilistCustomLists
+//
+//	@summary returns the user's configured AniList custom list names.
+//	@desc Combines Viewer.mediaListOptions custom lists (including empty lists) with custom lists present in the raw collection.
+//	@returns anilist.UserCustomLists
+//	@route /api/v1/anilist/custom-lists [GET]
+func (h *Handler) HandleGetAnilistCustomLists(c echo.Context) error {
+	h.App.OnRefreshAnilistCollectionFuncs.Set("HandleGetAnilistCustomLists", func() {
+		viewerCustomListsCache.Store(nil)
+	})
+
+	user := h.App.GetUser()
+	token := h.App.GetUserAnilistToken()
+	if user == nil || user.IsSimulated || token == "" {
+		return h.RespondWithData(c, &anilist.UserCustomLists{
+			Anime: []string{},
+			Manga: []string{},
+		})
+	}
+
+	cached := viewerCustomListsCache.Load()
+	if cached == nil {
+		lists, err := anilist.GetViewerCustomLists(
+			h.App.AnilistPlatformRef.Get().GetAnilistClient(),
+			h.App.Logger,
+			token,
+		)
+		if err != nil {
+			return h.RespondWithError(c, err)
+		}
+		viewerCustomListsCache.Store(lists)
+		cached = lists
+	}
+
+	rawCollection, _ := h.App.GetRawAnimeCollection(false)
+	mergedAnime := anilist.MergeCustomListNames(cached.Anime, rawCollection)
+	mangaLists := make([]string, len(cached.Manga))
+	copy(mangaLists, cached.Manga)
+
+	return h.RespondWithData(c, &anilist.UserCustomLists{
+		Anime: mergedAnime,
+		Manga: mangaLists,
+	})
+}
+
+// HandleUpdateAnilistCustomLists
+//
+//	@summary updates the user's AniList custom list memberships for a media entry.
+//	@desc Refreshes the corresponding AniList collection so home custom lists reflect changes immediately.
+//	@returns true
+//	@route /api/v1/anilist/custom-lists [POST]
+func (h *Handler) HandleUpdateAnilistCustomLists(c echo.Context) error {
+	type body struct {
+		MediaId     *int                     `json:"mediaId"`
+		CustomLists []string                 `json:"customLists"`
+		Status      *anilist.MediaListStatus `json:"status"`
+		Type        string                   `json:"type"`
+	}
+
+	p := new(body)
+	if err := c.Bind(p); err != nil {
+		return h.RespondWithError(c, err)
+	}
+	if p.MediaId == nil || *p.MediaId <= 0 {
+		return h.RespondWithError(c, errors.New("mediaId is required"))
+	}
+
+	user := h.App.GetUser()
+	token := h.App.GetUserAnilistToken()
+	if user == nil || user.IsSimulated || token == "" {
+		return h.RespondWithError(c, errors.New("AniList account required to update custom lists"))
+	}
+
+	if err := anilist.SaveMediaListEntryCustomLists(
+		h.App.AnilistPlatformRef.Get().GetAnilistClient(),
+		*p.MediaId,
+		p.CustomLists,
+		p.Status,
+		h.App.Logger,
+		token,
+	); err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	switch p.Type {
+	case "manga":
+		_, _ = h.App.RefreshMangaCollection()
+	default:
+		_, _ = h.App.RefreshAnimeCollection()
 	}
 
 	return h.RespondWithData(c, true)
@@ -319,6 +452,7 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		Formats              []anilist.MediaFormat  `json:"formats,omitempty"`
 		StudioID             *int                   `json:"studioId,omitempty"`
 		MainStudioOnly       bool                   `json:"mainStudioOnly,omitempty"`
+		IncludeRelations     bool                   `json:"includeRelations,omitempty"`
 	}
 
 	p := new(body)
@@ -363,6 +497,9 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		}
 		cacheKey += fmt.Sprintf("_studio=%d_main=%t", *p.StudioID, p.MainStudioOnly)
 	}
+	if p.IncludeRelations {
+		cacheKey += "_rel=true"
+	}
 
 	cached, ok := anilistListAnimeCache.Get(cacheKey)
 	if ok {
@@ -380,7 +517,11 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 		}
 	}
 
-	ret, err := anilist.ListAnimeM(
+	listFn := anilist.ListAnimeM
+	if p.IncludeRelations {
+		listFn = anilist.ListAnimeWithRelationsM
+	}
+	ret, err := listFn(
 		client,
 		p.Page,
 		p.Search,
@@ -412,6 +553,44 @@ func (h *Handler) HandleAnilistListAnime(c echo.Context) error {
 	return h.RespondWithData(c, ret)
 }
 
+func recentAiringAnimeCacheKey(
+	page *int,
+	search *string,
+	perPage *int,
+	airingAtGreater *int,
+	airingAtLesser *int,
+	notYetAired *bool,
+	sort []*anilist.AiringSort,
+) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d|%d|", *page, *perPage)
+	if search != nil {
+		b.WriteString(*search)
+	}
+	b.WriteByte('|')
+	if airingAtGreater != nil {
+		b.WriteString(strconv.Itoa(*airingAtGreater))
+	}
+	b.WriteByte('|')
+	if airingAtLesser != nil {
+		b.WriteString(strconv.Itoa(*airingAtLesser))
+	}
+	b.WriteByte('|')
+	if notYetAired != nil {
+		b.WriteString(strconv.FormatBool(*notYetAired))
+	}
+	b.WriteByte('|')
+	for i, s := range sort {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		if s != nil {
+			b.WriteString(string(*s))
+		}
+	}
+	return b.String()
+}
+
 // HandleAnilistListRecentAiringAnime
 //
 //	@summary returns a list of recently aired anime.
@@ -435,12 +614,14 @@ func (h *Handler) HandleAnilistListRecentAiringAnime(c echo.Context) error {
 		return h.RespondWithError(c, err)
 	}
 
-	if p.Page == nil || p.PerPage == nil {
-		*p.Page = 1
-		*p.PerPage = 50
+	if p.Page == nil {
+		p.Page = new(1)
+	}
+	if p.PerPage == nil {
+		p.PerPage = new(50)
 	}
 
-	cacheKey := fmt.Sprintf("%v-%v-%v-%v-%v-%v-%v", p.Page, p.Search, p.PerPage, p.AiringAtGreater, p.AiringAtLesser, p.NotYetAired, p.Sort)
+	cacheKey := recentAiringAnimeCacheKey(p.Page, p.Search, p.PerPage, p.AiringAtGreater, p.AiringAtLesser, p.NotYetAired, p.Sort)
 
 	cached, ok := anilistListRecentAnimeCache.Get(cacheKey)
 	if ok {

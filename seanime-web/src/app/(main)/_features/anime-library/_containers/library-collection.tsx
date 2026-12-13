@@ -1,10 +1,11 @@
 import { AL_MediaListStatus, Anime_LibraryCollectionEntry, Anime_LibraryCollectionList } from "@/api/generated/types"
 import { __mainLibrary_paramsAtom } from "@/app/(main)/_features/anime-library/_lib/handle-library-collection"
+import { getInitialCarouselRenderCount, nextCarouselRenderCount } from "@/app/(main)/_features/anime-library/_lib/carousel-window"
 import { MediaCardLazyGrid } from "@/app/(main)/_features/media/_components/media-card-grid"
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { PageWrapper } from "@/components/shared/page-wrapper"
 import { IconButton } from "@/components/ui/button"
-import { Carousel, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
+import { Carousel, CarouselApi, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
 import { cn } from "@/components/ui/core/styling"
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { getLibraryCollectionTitle } from "@/lib/server/utils"
@@ -64,6 +65,11 @@ export function LibraryCollectionFilteredLists({ collectionList, isLoading, stre
         })
     }, [collectionList, showStatuses])
 
+    const filteredEntries = React.useMemo(
+        () => filteredCollectionList?.flatMap(n => n.entries)?.filter(Boolean) as Anime_LibraryCollectionEntry[],
+        [filteredCollectionList],
+    )
+
     return (
         <PageWrapper
             key="library-filtered-lists"
@@ -82,22 +88,7 @@ export function LibraryCollectionFilteredLists({ collectionList, isLoading, stre
                     return <LibraryCollectionEntryItem key={entry.mediaId} entry={entry} streamingMediaIds={streamingMediaIds} type={type} />
                 })}
             </MediaCardLazyGrid>}
-            {type === "carousel" && <Carousel
-                className={cn("w-full max-w-full !mt-0")}
-                gap="xl"
-                opts={{
-                    align: "start",
-                    dragFree: true,
-                }}
-                autoScroll={false}
-            >
-                <CarouselDotButtons className="-top-2" />
-                <CarouselContent className="px-6">
-                    {filteredCollectionList?.flatMap(n => n.entries)?.filter(Boolean)?.map(entry => {
-                        return <LibraryCollectionEntryItem key={entry.mediaId} entry={entry} streamingMediaIds={streamingMediaIds} type={type} />
-                    })}
-                </CarouselContent>
-            </Carousel>}
+            {type === "carousel" && <LibraryCollectionCarousel entries={filteredEntries} streamingMediaIds={streamingMediaIds} />}
         </PageWrapper>
     )
 
@@ -154,23 +145,73 @@ export const LibraryCollectionListItem = React.memo(({ list, streamingMediaIds, 
                     return <LibraryCollectionEntryItem key={entry.mediaId} entry={entry} streamingMediaIds={streamingMediaIds} type={type} />
                 })}
             </MediaCardLazyGrid>}
-            {type === "carousel" && <Carousel
-                className={cn("w-full max-w-full !mt-0")}
-                gap="xl"
-                opts={{
-                    align: "start",
-                    dragFree: true,
-                }}
-                autoScroll={false}
-            >
-                <CarouselDotButtons className="-top-2" />
-                <CarouselContent className="px-6">
-                    {list.entries?.map(entry => {
-                        return <LibraryCollectionEntryItem key={entry.mediaId} entry={entry} streamingMediaIds={streamingMediaIds} type={type} />
-                    })}
-                </CarouselContent>
-            </Carousel>}
+            {type === "carousel" && <LibraryCollectionCarousel entries={list.entries ?? []} streamingMediaIds={streamingMediaIds} />}
         </React.Fragment>
+    )
+})
+
+export const LIBRARY_CAROUSEL_SLIDE_CLASS = "basis-[200px] md:basis-[250px] mx-2 mt-8 mb-0"
+
+function LibraryCollectionCarouselPlaceholder() {
+    return (
+        <div
+            aria-hidden="true"
+            data-library-collection-carousel-placeholder
+            className={cn("flex-none", LIBRARY_CAROUSEL_SLIDE_CLASS)}
+        >
+            <div className="aspect-[6/8] w-full rounded-[--radius] bg-gray-900/60" />
+        </div>
+    )
+}
+
+/**
+ * Carousel that only mounts real (heavy) cards for the slides near the viewport. The remaining slides are
+ * cheap placeholders with the same width, so the number of slides (and scroll snaps) never changes.
+ */
+export const LibraryCollectionCarousel = React.memo(({ entries, streamingMediaIds }: {
+    entries: Anime_LibraryCollectionEntry[],
+    streamingMediaIds: number[],
+}) => {
+    const total = entries.length
+    const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1920
+    const [api, setApi] = React.useState<CarouselApi>()
+    const [renderCount, setRenderCount] = React.useState(() => getInitialCarouselRenderCount(viewportWidth, total))
+    const effectiveCount = Math.min(total, Math.max(renderCount, getInitialCarouselRenderCount(viewportWidth, total)))
+
+    React.useEffect(() => {
+        if (!api) return
+        const update = () => {
+            setRenderCount(prev => nextCarouselRenderCount(prev, api.slidesInView(), total))
+        }
+        update()
+        api.on("slidesInView", update)
+        api.on("reInit", update)
+        return () => {
+            api.off("slidesInView", update)
+            api.off("reInit", update)
+        }
+    }, [api, total])
+
+    return (
+        <Carousel
+            className={cn("w-full max-w-full !mt-0")}
+            gap="xl"
+            opts={{
+                align: "start",
+                dragFree: true,
+            }}
+            autoScroll={false}
+            setApi={setApi}
+        >
+            <CarouselDotButtons className="-top-2" />
+            <CarouselContent className="px-6">
+                {entries.map((entry, index) => {
+                    return index < effectiveCount
+                        ? <LibraryCollectionEntryItem key={entry.mediaId} entry={entry} streamingMediaIds={streamingMediaIds} type="carousel" />
+                        : <LibraryCollectionCarouselPlaceholder key={entry.mediaId} />
+                })}
+            </CarouselContent>
+        </Carousel>
     )
 })
 
@@ -188,7 +229,7 @@ export const LibraryCollectionEntryItem = React.memo(({ entry, streamingMediaIds
             showListDataButton
             withAudienceScore={false}
             type="anime"
-            containerClassName={type === "carousel" ? "basis-[200px] md:basis-[250px] mx-2 mt-8 mb-0" : undefined}
+            containerClassName={type === "carousel" ? LIBRARY_CAROUSEL_SLIDE_CLASS : undefined}
             showLibraryBadge={!!streamingMediaIds?.length && !streamingMediaIds.includes(entry.mediaId) && entry.listData?.status === "CURRENT"}
         />
     )

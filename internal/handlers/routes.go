@@ -18,6 +18,7 @@ import (
 
 type Handler struct {
 	App *core.App
+	studioDirectory studioDirectoryState
 }
 
 func InitRoutes(app *core.App, e *echo.Echo) {
@@ -204,16 +205,21 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 	v1Anilist.GET("/collection/raw", h.HandleGetRawAnimeCollection)
 	v1Anilist.POST("/collection/raw", h.HandleGetRawAnimeCollection)
 	v1Anilist.GET("/collection/raw/tags", h.HandleGetRawAnimeCollectionTags)
+	v1Anilist.GET("/collection/relations", h.HandleGetAnimeCollectionRelations)
 
 	v1Anilist.GET("/media-details/:id", h.HandleGetAnilistAnimeDetails)
 
 	v1Anilist.GET("/studio-details/:id", h.HandleGetAnilistStudioDetails)
 	v1Anilist.POST("/studio-search", h.HandleAnilistStudioSearch)
+	v1Anilist.GET("/studio-directory", h.HandleStudioDirectory)
 	v1Anilist.POST("/studio-catalog", h.HandleAnilistStudioCatalog)
 
 	v1Anilist.POST("/list-entry", h.HandleEditAnilistListEntry)
 
 	v1Anilist.DELETE("/list-entry", h.HandleDeleteAnilistListEntry)
+
+	v1Anilist.GET("/custom-lists", h.HandleGetAnilistCustomLists)
+	v1Anilist.POST("/custom-lists", h.HandleUpdateAnilistCustomLists)
 
 	v1Anilist.POST("/list-anime", h.HandleAnilistListAnime)
 
@@ -490,6 +496,9 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 	v1.POST("/torrentstream/stop", h.HandleTorrentstreamStopStream)
 	v1.POST("/torrentstream/drop", h.HandleTorrentstreamDropTorrent)
 	v1.POST("/torrentstream/torrent-file-previews", h.HandleGetTorrentstreamTorrentFilePreviews)
+	v1.POST("/torrentstream/magnet/previews", h.HandleGetTorrentstreamMagnetFilePreviews)
+	v1.POST("/torrentstream/magnet/start", h.HandleStartTorrentstreamMagnetStream)
+	v1.POST("/torrentstream/magnet/cancel-preview", h.HandleCancelTorrentstreamMagnetPreview)
 	v1.POST("/torrentstream/batch-history", h.HandleGetTorrentstreamBatchHistory)
 	v1.POST("/torrentstream/batch-history/delete", h.HandleDeleteTorrentstreamBatchHistory)
 	v1.GET("/torrentstream/stream/*", h.HandleTorrentstreamServeStream)
@@ -524,6 +533,7 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 	v1Extensions.GET("/plugin-settings", h.HandleGetPluginSettings)
 	v1Extensions.POST("/plugin-settings/pinned-trays", h.HandleSetPluginSettingsPinnedTrays)
 	v1Extensions.POST("/plugin-permissions/grant", h.HandleGrantPluginPermissions)
+	v1Extensions.GET("/not-interested", h.HandleGetNotInterestedState)
 
 	//
 	// Continuity

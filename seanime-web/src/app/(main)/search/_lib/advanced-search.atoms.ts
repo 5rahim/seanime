@@ -1,10 +1,12 @@
 import { AL_MediaSeason, AL_MediaSort, AL_MediaStatus, AL_StudioSearch_Page_Studios } from "@/api/generated/types"
 import type { DiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
+import type { SeriesSeasonFilter } from "@/app/(main)/search/_lib/search-season-filter"
 import { atomWithImmer } from "jotai-immer"
 
-type Params = {
+export type AdvancedSearchParams = {
     active: boolean
     title: string | null
+    titleBypassFilters: boolean
     sorting: AL_MediaSort[] | null
     genre: string[] | null
     tags: string[] | null
@@ -17,14 +19,17 @@ type Params = {
     isAdult: boolean
     countryOfOrigin: string | null
     animeOrigin: DiscoverOrigin
+    seriesSeason: SeriesSeasonFilter
+    includeWatched: boolean
     studio: AL_StudioSearch_Page_Studios | null
     mainStudioOnly: boolean
     type: "anime" | "manga"
 }
 
-export const __advancedSearch_paramsAtom = atomWithImmer<Params>({
+export const __advancedSearch_paramsAtom = atomWithImmer<AdvancedSearchParams>({
     active: true,
     title: null,
+    titleBypassFilters: false,
     sorting: null,
     status: null,
     genre: null,
@@ -36,6 +41,8 @@ export const __advancedSearch_paramsAtom = atomWithImmer<Params>({
     isAdult: false,
     countryOfOrigin: null,
     animeOrigin: "all",
+    seriesSeason: "all",
+    includeWatched: false,
     studio: null,
     mainStudioOnly: false,
     type: "anime",

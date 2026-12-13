@@ -482,7 +482,7 @@ func (c *Coordinator) SetupSharedEffects() {
 					if !ok || state.PlaybackInfo.Media == nil || state.PlaybackInfo.Episode == nil {
 						continue
 					}
-					if c.discordPresence != nil && !c.isOfflineRef.Get() {
+					if c.discordPresence != nil && !c.isOfflineRef.Get() && state.PlaybackInfo.Media.GetID() > 0 {
 						c.logger.Debug().Msgf("mediacore: Setting Discord presence for %s", state.PlaybackInfo.Media.GetPreferredTitle())
 						episodeNumber := state.PlaybackInfo.Episode.GetProgressNumber()
 						if episodeNumber <= 0 {
@@ -532,6 +532,9 @@ func (c *Coordinator) updateProgressOnCompletion(state player.PlaybackState) {
 	}
 
 	mediaID := state.PlaybackInfo.Media.GetID()
+	if mediaID <= 0 {
+		return
+	}
 	progress := state.PlaybackInfo.Episode.GetProgressNumber()
 	total := state.PlaybackInfo.Media.Episodes
 
@@ -565,7 +568,7 @@ func playbackStatusFromEvent(base player.BaseEvent, currentTime, duration float6
 }
 
 func (c *Coordinator) restoreContinuity(info *player.PlaybackInfo) {
-	if c.continuityManager == nil || info.InitialState != nil || info.Media == nil || info.Episode == nil || info.IsNakamaWatchParty {
+	if c.continuityManager == nil || info.InitialState != nil || info.Media == nil || info.Media.GetID() <= 0 || info.Episode == nil || info.IsNakamaWatchParty {
 		return
 	}
 	if info.DisableRestoreFromContinuity != nil && *info.DisableRestoreFromContinuity {
@@ -599,7 +602,7 @@ func (c *Coordinator) updateContinuity(currentTime, duration float64) {
 }
 
 func (c *Coordinator) updateContinuityState(state player.PlaybackState, currentTime, duration float64) {
-	if c.continuityManager == nil || state.PlaybackInfo == nil || state.PlaybackInfo.Media == nil || state.PlaybackInfo.Episode == nil || duration <= 0 {
+	if c.continuityManager == nil || state.PlaybackInfo == nil || state.PlaybackInfo.Media == nil || state.PlaybackInfo.Media.GetID() <= 0 || state.PlaybackInfo.Episode == nil || duration <= 0 {
 		return
 	}
 	settings := c.continuityManager.GetSettings()

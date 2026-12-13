@@ -175,28 +175,7 @@ export function useVideoCorePlaylist() {
         if (!playlistState?.animeEntry || !episode.aniDBEpisode) return
         log.info("Stream requested for ", episode.episodeNumber)
 
-        if (playbackType === "torrent" || playbackType === "debrid") {
-            log.info("Auto selecting torrent for ", episode.episodeNumber)
-            if (playbackType === "torrent" && torrentStream_currentSessionAutoSelect) {
-                handleTorrentstreamAutoSelect({
-                    mediaId: playlistState.animeEntry.mediaId,
-                    episodeNumber: episode.episodeNumber,
-                    aniDBEpisode: episode.aniDBEpisode,
-                })
-                updateTorrentstreamAutoplayInfo(episode)
-                return
-            } else if (playbackType === "debrid" && debridStream_currentSessionAutoSelect) {
-
-                handleDebridstreamAutoSelect({
-                    mediaId: playlistState.animeEntry.mediaId,
-                    episodeNumber: episode.episodeNumber,
-                    aniDBEpisode: episode.aniDBEpisode,
-                })
-                return
-            }
-        }
-
-        // If a torrent was selected for auto play (i.e. user manually select torrent with auto select file)
+        // Prefer continuing from the active batch torrent for this series before falling back to auto-select search.
         if (autoPlayTorrent?.torrent?.isBatch && autoPlayTorrent.entry?.mediaId === playlistState.animeEntry.mediaId) {
             log.info("Previous torrent selected for auto play", autoPlayTorrent)
             const batchParams = getBatchSelectionParams(
@@ -217,6 +196,7 @@ export function useVideoCorePlaylist() {
                     setAutoPlayTorrent(autoPlayTorrent.torrent, playlistState.animeEntry, batchParams.batchEpisodeFiles)
                 }
                 updateTorrentstreamAutoplayInfo(episode)
+                return
             } else if (playbackType === "debrid") {
                 let fileIndex: number | undefined = undefined
                 if (autoPlayTorrent?.batchFiles) {
@@ -238,8 +218,32 @@ export function useVideoCorePlaylist() {
                         currentAniDBEpisode: episode.aniDBEpisode,
                     } : undefined,
                 })
+                return
             }
-        } else {
+        }
+
+        if (playbackType === "torrent" || playbackType === "debrid") {
+            log.info("Auto selecting torrent for ", episode.episodeNumber)
+            if (playbackType === "torrent" && torrentStream_currentSessionAutoSelect) {
+                handleTorrentstreamAutoSelect({
+                    mediaId: playlistState.animeEntry.mediaId,
+                    episodeNumber: episode.episodeNumber,
+                    aniDBEpisode: episode.aniDBEpisode,
+                })
+                updateTorrentstreamAutoplayInfo(episode)
+                return
+            } else if (playbackType === "debrid" && debridStream_currentSessionAutoSelect) {
+
+                handleDebridstreamAutoSelect({
+                    mediaId: playlistState.animeEntry.mediaId,
+                    episodeNumber: episode.episodeNumber,
+                    aniDBEpisode: episode.aniDBEpisode,
+                })
+                return
+            }
+        }
+
+        {
             setTorrentSearchEpisode(episode.episodeNumber)
             setTorrentSearchStreamEpisode(episode)
             log.info("Torrent search for ", episode.episodeNumber)

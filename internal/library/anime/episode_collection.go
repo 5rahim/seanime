@@ -19,8 +19,12 @@ import (
 	"github.com/samber/lo"
 )
 
-var episodeCollectionCache = result.NewBoundedCache[int, *EpisodeCollection](10)
-var EpisodeCollectionFromLocalFilesCache = result.NewBoundedCache[int, *EpisodeCollection](10)
+var episodeCollectionCache = result.NewBoundedCache[int, *EpisodeCollection](200)
+var EpisodeCollectionFromLocalFilesCache = result.NewBoundedCache[int, *EpisodeCollection](50)
+
+func GetCachedEpisodeCollection(mediaId int) (*EpisodeCollection, bool) {
+	return episodeCollectionCache.Get(mediaId)
+}
 
 func ClearEpisodeCollectionCache() {
 	episodeCollectionCache.Clear()

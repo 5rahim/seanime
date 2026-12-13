@@ -34,6 +34,7 @@ import {
     LuClock,
     LuCompass,
     LuHeading,
+    LuHistory,
     LuLayoutPanelLeft,
     LuListTodo,
     LuMilestone,
@@ -46,6 +47,7 @@ export const __home_settingsModalOpen = atom(false)
 
 const HOME_ITEM_ICONS = {
     "anime-continue-watching": LuCirclePlay,
+    "anime-recently-watched": LuHistory,
     "anime-continue-watching-header": LuCirclePlay,
     "anime-library": MdOutlineVideoLibrary,
     "local-anime-library": IoLibraryOutline,

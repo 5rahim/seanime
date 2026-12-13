@@ -14,13 +14,25 @@ import {
     PluginClientEvents,
 } from "./generated/plugin-events"
 
-// ID generation based on a counter for shorter, more consistent IDs
+// ID generation based on a per-document session token + counter so IDs never
+// collide with newly created/queried elements across page reloads or between
+// plugins that share the same 4-char prefix (e.g. "local-*").
 let globalIdCounter = 0
 const ELEMENT_ID_PREFIX = "pe"
+const DOM_SESSION_ID = Math.random().toString(36).slice(2, 8)
+
+function hashExtensionPrefix(extensionId: string): string {
+    let h = 2166136261
+    for (let i = 0; i < extensionId.length; i++) {
+        h ^= extensionId.charCodeAt(i)
+        h = Math.imul(h, 16777619)
+    }
+    return (h >>> 0).toString(36).slice(0, 4)
+}
 
 function generateElementId(extensionId: string): string {
     const counter = (globalIdCounter++).toString(36) // Convert to base-36 for shorter strings
-    return `${ELEMENT_ID_PREFIX}-${extensionId.substring(0, 4)}-${counter}`
+    return `${ELEMENT_ID_PREFIX}-${DOM_SESSION_ID}-${hashExtensionPrefix(extensionId)}-${counter}`
 }
 
 type ElementToDOMElementOptions = {
@@ -462,6 +474,10 @@ export function useDOMManager(extensionId: string) {
         const { tagName, requestId } = payload
         if (disposedRef.current) return
         const element = document.createElement(tagName)
+        const tagLower = tagName.toLowerCase()
+        if (tagLower === "script" || tagLower === "style") {
+            element.style.display = "none"
+        }
         const elementId = generateElementId(extensionId)
         element.id = elementId
 
@@ -492,6 +508,20 @@ export function useDOMManager(extensionId: string) {
         if (!isMainTabRef.current) return
         if (disposedRef.current) return
         const { elementId, action, params, requestId } = payload
+        // Ignore stale plugin-generated IDs left over from a previous document load
+        if (
+            typeof elementId === "string" &&
+            elementId.startsWith(`${ELEMENT_ID_PREFIX}-`) &&
+            !elementId.startsWith(`${ELEMENT_ID_PREFIX}-${DOM_SESSION_ID}-`)
+        ) {
+            safeSendPluginMessage(PluginClientEvents.DOMElementUpdated, {
+                elementId,
+                action,
+                result: undefined,
+                requestId,
+            })
+            return
+        }
         const element = document.getElementById(elementId)
 
         if (!element) {

@@ -263,3 +263,71 @@ func (h *Handler) HandleTorrentstreamServeStream(c echo.Context) error {
 	h.App.TorrentstreamRepository.HTTPStreamHandler().ServeHTTP(c.Response().Writer, c.Request())
 	return nil
 }
+
+// HandleGetTorrentstreamMagnetFilePreviews
+//
+//	@summary resolves a raw magnet URI and returns file previews without requiring an AniList media entry.
+//	@returns torrentstream.MagnetFilePreviewsResponse
+//	@route /api/v1/torrentstream/magnet/previews [POST]
+func (h *Handler) HandleGetTorrentstreamMagnetFilePreviews(c echo.Context) error {
+	type body struct {
+		Magnet string `json:"magnet"`
+	}
+	var b body
+	if err := c.Bind(&b); err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	res, err := h.App.TorrentstreamRepository.GetMagnetFilePreviews(c.Request().Context(), b.Magnet)
+	if err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	return h.RespondWithData(c, res)
+}
+
+// HandleStartTorrentstreamMagnetStream
+//
+//	@summary starts streaming a file directly from a magnet URI.
+//	@returns bool
+//	@route /api/v1/torrentstream/magnet/start [POST]
+func (h *Handler) HandleStartTorrentstreamMagnetStream(c echo.Context) error {
+	type body struct {
+		Magnet       string                     `json:"magnet"`
+		FileIndex    int                        `json:"fileIndex"`
+		WindowTitle  string                     `json:"windowTitle,omitempty"`
+		PlaybackType torrentstream.PlaybackType `json:"playbackType"`
+		ClientId     string                     `json:"clientId"`
+	}
+	var b body
+	if err := c.Bind(&b); err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	b.ClientId = getRequestClientId(c, b.ClientId)
+	userAgent := c.Request().Header.Get("User-Agent")
+
+	err := h.App.TorrentstreamRepository.StartUntrackedStream(c.Request().Context(), &torrentstream.StartUntrackedStreamOptions{
+		Magnet:       b.Magnet,
+		FileIndex:    b.FileIndex,
+		WindowTitle:  b.WindowTitle,
+		UserAgent:    userAgent,
+		ClientId:     b.ClientId,
+		PlaybackType: b.PlaybackType,
+	})
+	if err != nil {
+		return h.RespondWithError(c, err)
+	}
+
+	return h.RespondWithData(c, true)
+}
+
+// HandleCancelTorrentstreamMagnetPreview
+//
+//	@summary cancels and drops any cached magnet preview torrent.
+//	@returns bool
+//	@route /api/v1/torrentstream/magnet/cancel-preview [POST]
+func (h *Handler) HandleCancelTorrentstreamMagnetPreview(c echo.Context) error {
+	h.App.TorrentstreamRepository.CancelMagnetPreview()
+	return h.RespondWithData(c, true)
+}

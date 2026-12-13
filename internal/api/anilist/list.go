@@ -151,6 +151,52 @@ func ListAnimeM(
 	token string,
 	formats ...MediaFormat,
 ) (*ListAnime, error) {
+	return listAnimeQuery(
+		ListAnimeDocument,
+		client,
+		Page,
+		Search,
+		PerPage,
+		Sort,
+		Status,
+		Genres,
+		Tags,
+		AverageScoreGreater,
+		Season,
+		SeasonYear,
+		Format,
+		IsAdult,
+		CountryOfOrigin,
+		CountryOfOriginNotIn,
+		mediaIDs,
+		logger,
+		token,
+		formats...,
+	)
+}
+
+func listAnimeQuery(
+	document string,
+	client AnilistClient,
+	Page *int,
+	Search *string,
+	PerPage *int,
+	Sort []*MediaSort,
+	Status []*MediaStatus,
+	Genres []*string,
+	Tags []*string,
+	AverageScoreGreater *int,
+	Season *MediaSeason,
+	SeasonYear *int,
+	Format *MediaFormat,
+	IsAdult *bool,
+	CountryOfOrigin *string,
+	CountryOfOriginNotIn []string,
+	mediaIDs []int,
+	logger *zerolog.Logger,
+	token string,
+	formats ...MediaFormat,
+) (*ListAnime, error) {
 
 	variables := map[string]interface{}{}
 	if Page != nil {
@@ -208,7 +254,7 @@ func ListAnimeM(
 		variables["ids"] = mediaIDs
 	}
 	requestBody, err := json.Marshal(map[string]interface{}{
-		"query":     ListAnimeDocument,
+		"query":     document,
 		"variables": variables,
 	})
 	if err != nil {

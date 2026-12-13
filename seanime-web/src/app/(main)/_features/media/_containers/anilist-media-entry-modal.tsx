@@ -1,6 +1,7 @@
 import { AL_BaseAnime, AL_BaseManga, AL_MediaListStatus, Anime_EntryListData, Manga_EntryListData } from "@/api/generated/types"
 import { useDeleteAnilistListEntry, useEditAnilistListEntry } from "@/api/hooks/anilist.hooks"
 import { useUpdateAnimeEntryRepeat } from "@/api/hooks/anime_entries.hooks"
+import { AnimeCustomListsSection } from "@/app/(main)/_features/media/_components/anime-custom-lists-control"
 import { PluginWebviewSlot } from "@/app/(main)/_features/plugin/webview/plugin-webviews"
 import { useCurrentUser } from "@/app/(main)/_hooks/use-server-status"
 import { SeaImage } from "@/components/shared/sea-image"
@@ -309,6 +310,13 @@ function Content(props: AnilistMediaEntryModalProps & {
                         }}
                     />
                 </div>}
+
+                {type === "anime" && !!media?.id && (
+                    <AnimeCustomListsSection
+                        mediaId={media.id}
+                        hasExistingEntry={!!listData}
+                    />
+                )}
 
                 <div className="flex w-full items-center justify-between mt-4">
                     <div>

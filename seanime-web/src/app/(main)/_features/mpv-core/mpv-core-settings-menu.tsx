@@ -19,12 +19,19 @@ import React from "react"
 import { HiFastForward } from "react-icons/hi"
 import { ImFileText } from "react-icons/im"
 import { IoCaretForwardCircleOutline } from "react-icons/io5"
-import { LuChevronUp, LuHeading, LuPaintbrush, LuPalette, LuSettings2, LuSparkles, LuTvMinimalPlay, LuVolume2 } from "react-icons/lu"
+import { LuChevronUp, LuHeading, LuMusic, LuPaintbrush, LuPalette, LuSettings2, LuSparkles, LuTvMinimalPlay, LuVolume2 } from "react-icons/lu"
 import { MdOutlineAccessTime, MdOutlineSubtitles, MdSpeed } from "react-icons/md"
 import { RiShadowLine } from "react-icons/ri"
 import { TbArrowForwardUp } from "react-icons/tb"
 import { mc_parseCustomMpvConfig, mc_resolveAnime4KProfile } from "./mpv-core"
-import type { MpvCoreAnime4KQuality, MpvCoreSettings, MpvCoreShaderMode, MpvCoreShaderSettings } from "./mpv-core.atoms"
+import type {
+    MpvCoreAnime4KQuality,
+    MpvCoreSettings,
+    MpvCoreShaderMode,
+    MpvCoreShaderSettings,
+    MpvCoreSoraLyricsSettings,
+} from "./mpv-core.atoms"
+import { SORALYRICS_DISPLAY_LABELS, type MpvCoreSoraLyricsController } from "./use-mpv-core-soralyrics"
 
 const mpvSubtitleFontSizeOptions = [
     { label: "Small", value: 28 },
@@ -98,6 +105,11 @@ export interface MpvCoreSettingsMenuProps {
     setShaderSettings: (
         update: MpvCoreShaderSettings | ((current: MpvCoreShaderSettings) => MpvCoreShaderSettings)
     ) => void
+    soraLyricsSettings: MpvCoreSoraLyricsSettings
+    setSoraLyricsSettings: (
+        update: MpvCoreSoraLyricsSettings | ((current: MpvCoreSoraLyricsSettings) => MpvCoreSoraLyricsSettings)
+    ) => void
+    soraLyrics: MpvCoreSoraLyricsController
     anime4kDirectory: MpvCoreAnime4KDirectory | null
     anime4kError: string | null
     onRefreshAnime4K: () => void
@@ -136,6 +148,9 @@ export function MpvCoreSettingsMenu(props: MpvCoreSettingsMenuProps) {
         setMpvSettings,
         shaderSettings,
         setShaderSettings,
+        soraLyricsSettings,
+        setSoraLyricsSettings,
+        soraLyrics,
         anime4kDirectory,
         anime4kError,
         onRefreshAnime4K,
@@ -253,6 +268,17 @@ export function MpvCoreSettingsMenu(props: MpvCoreSettingsMenuProps) {
                     title="Subtitle Styles"
                     icon={MdOutlineSubtitles}
                     value={mpvSettings.subtitleCustomization.enabled ? `On${!!mpvSettings.subtitleCustomization.fontName ? ", Font" : ""}` : "Off"}
+                    openSection={openSection}
+                    onOpenSectionChange={setOpenSection}
+                />
+                <MediaCoreMenuOption
+                    title="Lyric-MPVmerger"
+                    icon={LuMusic}
+                    value={
+                        !soraLyricsSettings.enabled || soraLyricsSettings.displayMode === "none"
+                            ? "Off"
+                            : SORALYRICS_DISPLAY_LABELS[soraLyricsSettings.displayMode]
+                    }
                     openSection={openSection}
                     onOpenSectionChange={setOpenSection}
                 />
@@ -595,6 +621,70 @@ export function MpvCoreSettingsMenu(props: MpvCoreSettingsMenuProps) {
                         <Button size="sm" intent="gray-subtle" onClick={onRefreshAnime4K}>
                             Refresh
                         </Button>
+                    </div>
+                </MediaCoreMenuOption>
+                <MediaCoreMenuOption
+                    title="Lyric-MPVmerger"
+                    icon={LuMusic}
+                    openSection={openSection}
+                    onOpenSectionChange={setOpenSection}
+                >
+                    <p className="text-[--muted] text-xs font-semibold uppercase tracking-wider mb-1">OP/ED Display Mode</p>
+                    <MediaCoreSettingSelect
+                        options={[
+                            { label: "JP + EN", value: "both" },
+                            { label: "Japanese only", value: "japanese" },
+                            { label: "English only", value: "english" },
+                            { label: "Off", value: "none" },
+                        ]}
+                        value={soraLyricsSettings.enabled ? soraLyricsSettings.displayMode : "none"}
+                        onValueChange={value => {
+                            const mode = String(value) as MpvCoreSoraLyricsDisplayMode
+                            setSoraLyricsSettings(current => ({
+                                ...current,
+                                enabled: mode !== "none",
+                                displayMode: mode,
+                            }))
+                        }}
+                    />
+                    <div className="my-3">
+                        <Switch
+                            label="Overlay Notifications"
+                            side="right"
+                            fieldClass="hover:bg-transparent hover:border-transparent px-0 ml-0 w-full"
+                            size="sm"
+                            value={soraLyricsSettings.notifications}
+                            onValueChange={checked => {
+                                setSoraLyricsSettings(current => ({ ...current, notifications: checked }))
+                            }}
+                        />
+                    </div>
+                    <p className="text-[--muted] text-xs mb-2 break-words">
+                        {soraLyrics.available
+                            ? soraLyrics.statusText
+                            : "Lyric-MPVmerger.exe not detected (install to %LOCALAPPDATA%\\Programs\\Lyric-MPVmerger)."}
+                    </p>
+                    <p className="text-[--muted] text-[11px] mb-3">
+                        Shortcuts: Ctrl+Alt+K mode · Ctrl+Alt+L status · Ctrl+Alt+R retry
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            size="sm"
+                            intent="gray-subtle"
+                            disabled={!soraLyrics.available || soraLyrics.isResolving}
+                            onClick={() => soraLyrics.retry()}
+                        >
+                            {soraLyrics.isResolving ? "Loading..." : "Retry"}
+                        </Button>
+                        {soraLyrics.hasReport && (
+                            <Button
+                                size="sm"
+                                intent="gray-subtle"
+                                onClick={() => void soraLyrics.openReport()}
+                            >
+                                Open Report
+                            </Button>
+                        )}
                     </div>
                 </MediaCoreMenuOption>
                 <MediaCoreMenuOption

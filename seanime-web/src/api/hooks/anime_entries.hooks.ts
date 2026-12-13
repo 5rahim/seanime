@@ -20,7 +20,7 @@ export function useGetAnimeEntry(id: Nullish<string | number>) {
         method: API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntry.methods[0],
         queryKey: [API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntry.key, String(id)],
         enabled: !!id,
-        staleTime: getEntryPreloadStaleTime("anime", id),
+        staleTime: Math.max(30_000, getEntryPreloadStaleTime("anime", id)),
     })
 }
 
@@ -97,7 +97,7 @@ export function useGetAnimeEntrySilenceStatus(id: Nullish<string | number>) {
     const { data, ...rest } = useServerQuery({
         endpoint: API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntrySilenceStatus.endpoint.replace("{id}", String(id)),
         method: API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntrySilenceStatus.methods[0],
-        queryKey: [API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntrySilenceStatus.key],
+        queryKey: [API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntrySilenceStatus.key, String(id)],
         enabled: !!id,
     })
 

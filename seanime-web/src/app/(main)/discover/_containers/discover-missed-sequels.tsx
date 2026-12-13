@@ -1,6 +1,8 @@
 import { useAnilistListMissedSequels } from "@/api/hooks/anilist.hooks"
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components/media-entry-card-skeleton"
+import { isNotInterestedHidden } from "@/app/(main)/_features/not-interested/not-interested"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { DiscoverOriginContext, matchesDiscoverOrigin } from "@/app/(main)/discover/_lib/discover-origin"
 import { PageWrapper } from "@/components/shared/page-wrapper"
 import { Carousel, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
@@ -12,8 +14,9 @@ export function DiscoverMissedSequelsSection({ title = "You Might Have Missed" }
     const ref = React.useRef(null)
     const isInView = useInView(ref, { once: true })
     const { data, isLoading } = useAnilistListMissedSequels(isInView)
+    const notInterested = useNotInterestedState()
     const origin = React.useContext(DiscoverOriginContext)
-    const titles = data?.filter(media => matchesDiscoverOrigin(origin, media.countryOfOrigin))
+    const titles = data?.filter(media => matchesDiscoverOrigin(origin, media.countryOfOrigin) && !isNotInterestedHidden(notInterested, media.id))
 
     if (!isInView && !data) return <div ref={ref} />
 

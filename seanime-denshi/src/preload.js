@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron")
+const { contextBridge, ipcRenderer, webUtils } = require("electron")
 const portPrefix = "--soranime-server-port="
 const serverPortArgument = process.argv.find(arg => arg.startsWith(portPrefix))
 const serverPort = serverPortArgument ? Number(serverPortArgument.slice(portPrefix.length)) : undefined
@@ -104,6 +104,19 @@ contextBridge.exposeInMainWorld(
             writeText: (text) => ipcRenderer.invoke("clipboard:writeText", text)
         },
 
+        // File utilities
+        getDroppedFilePath: (file) => {
+            if (!file || typeof webUtils?.getPathForFile !== "function") {
+                return null
+            }
+            try {
+                const filePath = webUtils.getPathForFile(file)
+                return typeof filePath === "string" && filePath.length > 0 ? filePath : null
+            } catch {
+                return null
+            }
+        },
+
         // Update functions
         checkForUpdates: () => ipcRenderer.invoke("check-for-updates"),
         installUpdate: () => ipcRenderer.invoke("install-update"),
@@ -117,7 +130,7 @@ contextBridge.exposeInMainWorld(
 
         mpvCore: {
             createTempSubtitle: (filename, content) => ipcRenderer.invoke("mpvcore:create-temp-subtitle", filename, content),
-            writeConfigFile: (content) => ipcRenderer.invoke("mpvcore:write-config-file", content),
+            writeConfigFile: (content, options) => ipcRenderer.invoke("mpvcore:write-config-file", content, options),
             createScreenshotPath: () => ipcRenderer.invoke("mpvcore:create-screenshot-path"),
             saveScreenshot: (filePath, base64Data) => ipcRenderer.invoke("mpvcore:save-screenshot", filePath, base64Data),
             setLoggingEnabled: (enabled) => ipcRenderer.invoke("mpvcore:setLoggingEnabled", enabled),
@@ -125,6 +138,10 @@ contextBridge.exposeInMainWorld(
             getAnime4KDirectory: () => ipcRenderer.invoke("mpvcore:get-anime4k-directory"),
             scanAnime4KDirectory: (directory) => ipcRenderer.invoke("mpvcore:scan-anime4k-directory", directory),
             openAnime4KDirectory: (directory) => ipcRenderer.invoke("mpvcore:open-anime4k-directory", directory),
+            soraLyricsDetect: (customPath) => ipcRenderer.invoke("mpvcore:soralyrics-detect", customPath),
+            soraLyricsResolve: (options) => ipcRenderer.invoke("mpvcore:soralyrics-resolve", options),
+            soraLyricsCancel: (jobId) => ipcRenderer.invoke("mpvcore:soralyrics-cancel", jobId),
+            soraLyricsOpenReport: (reportPath, customPath) => ipcRenderer.invoke("mpvcore:soralyrics-open-report", reportPath, customPath),
         },
 
         powerSaveBlocker: {

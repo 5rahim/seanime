@@ -23,10 +23,94 @@ var (
 
 type (
 	playbackTorrent struct {
-		Torrent *torrent.Torrent
-		File    *torrent.File
+		Torrent         *torrent.Torrent
+		File            *torrent.File
+		OriginalTorrent *hibiketorrent.AnimeTorrent
 	}
 )
+
+func countPlayableVideoFiles(files []*torrent.File) int {
+	count := 0
+	for _, f := range files {
+		if f != nil && isPlayableVideoFile(f.Path()) {
+			count++
+		}
+	}
+	return count
+}
+
+func resolveBatchHistoryFileIndex(batchFiles *hibiketorrent.BatchEpisodeFiles, episodeNumber int, aniDbEpisode string) (*int, *hibiketorrent.BatchEpisodeFiles) {
+	if batchFiles == nil || len(batchFiles.Files) == 0 {
+		return nil, nil
+	}
+
+	var matched *hibiketorrent.AnimeTorrentFile
+	var curr *hibiketorrent.AnimeTorrentFile
+	for _, f := range batchFiles.Files {
+		if f != nil && f.Index == batchFiles.Current {
+			curr = f
+			break
+		}
+	}
+
+	if batchFiles.CurrentAniDBEpisode == aniDbEpisode && curr != nil {
+		matched = curr
+	}
+
+	if matched == nil && curr != nil && curr.EpisodeNumber > 0 {
+		targetEpNum := curr.EpisodeNumber + (episodeNumber - batchFiles.CurrentEpisodeNumber)
+		for _, f := range batchFiles.Files {
+			if f != nil && f.EpisodeNumber == targetEpNum {
+				matched = f
+				break
+			}
+		}
+	}
+
+	if matched == nil && episodeNumber > 0 {
+		for _, f := range batchFiles.Files {
+			if f != nil && f.EpisodeNumber == episodeNumber {
+				matched = f
+				break
+			}
+		}
+	}
+
+	if matched == nil {
+		return nil, batchFiles
+	}
+
+	idx := matched.Index
+	updated := &hibiketorrent.BatchEpisodeFiles{
+		Current:              idx,
+		Files:                batchFiles.Files,
+		CurrentEpisodeNumber: episodeNumber,
+		CurrentAniDBEpisode:  aniDbEpisode,
+	}
+	return &idx, updated
+}
+
+func (r *Repository) findBestTorrentFromBatchHistory(ctx context.Context, history *BatchHistoryResponse, media *anilist.CompleteAnime, aniDbEpisode string, episodeNumber int) (*playbackTorrent, *hibiketorrent.BatchEpisodeFiles, error) {
+	if history == nil || history.Torrent == nil || !history.Torrent.IsBatch {
+		return nil, nil, nil
+	}
+
+	chosenIndex, updatedBatchFiles := resolveBatchHistoryFileIndex(history.BatchEpisodeFiles, episodeNumber, aniDbEpisode)
+	r.logger.Debug().
+		Str("torrent", history.Torrent.Name).
+		Int("episode", episodeNumber).
+		Interface("chosenIndex", chosenIndex).
+		Msg("torrentstream: Trying saved batch history before searching providers")
+
+	stream, err := r.findBestTorrentFromManualSelection(ctx, history.Torrent, media, aniDbEpisode, chosenIndex)
+	if err != nil {
+		return nil, nil, err
+	}
+	if stream != nil {
+		stream.OriginalTorrent = history.Torrent
+	}
+	return stream, updatedBatchFiles, nil
+}
 
 // setPriorityDownloadStrategy sets piece priorities for optimal streaming experience
 // This helps to optimize initial buffering, seeking, and end-of-file playback
@@ -86,8 +170,9 @@ func (r *Repository) findBestTorrent(ctx context.Context, media *anilist.Complet
 	r.setPriorityDownloadStrategy(result.Torrent, result.File)
 
 	ret = &playbackTorrent{
-		Torrent: result.Torrent,
-		File:    result.File,
+		Torrent:         result.Torrent,
+		File:            result.File,
+		OriginalTorrent: result.OriginalTorrent,
 	}
 
 	return ret, nil

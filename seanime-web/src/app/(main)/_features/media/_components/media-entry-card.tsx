@@ -44,6 +44,7 @@ import { ContextMenuGroup, ContextMenuItem, ContextMenuLabel, ContextMenuTrigger
 import { preloadMediaEntry } from "@/lib/entry-preloader"
 import { useRouter } from "@/lib/navigation"
 import { __navigationPreloadModeAtom, shouldWarmEntryOnIntent } from "@/lib/navigation-preload-settings"
+import { isPageScrolling } from "@/lib/scroll-activity"
 import { useAtomValue, useSetAtom } from "jotai/react"
 import capitalize from "lodash/capitalize"
 import React, { useState } from "react"
@@ -170,8 +171,8 @@ export function MediaEntryCard<T extends "anime" | "manga">(props: MediaEntryCar
         return type === "anime" ? ANIME_LINK : MANGA_LINK
     }, [ANIME_LINK, MANGA_LINK, type])
 
-    const shouldWarmCollectionEntryOnViewport = !!collectionEntry || !!animeListDataFromCollection
-    const shouldBypassPreloadBudget = !!collectionEntry || !!animeListDataFromCollection || !!_listData
+    const shouldWarmCollectionEntryOnViewport = false
+    const shouldBypassPreloadBudget = false
 
     const progressTotal = type === "anime" ? (media as AL_BaseAnime)?.episodes : (media as AL_BaseManga)?.chapters
 
@@ -194,27 +195,63 @@ export function MediaEntryCard<T extends "anime" | "manga">(props: MediaEntryCar
     const { openDirInLibraryExplorer } = useLibraryExplorer()
 
     const [shouldRenderPopup, setShouldRenderPopup] = useState(false)
+    const shouldRenderPopupRef = React.useRef(false)
     const closePopupTimerRef = React.useRef<number | undefined>(undefined)
+    const openPopupTimerRef = React.useRef<number | undefined>(undefined)
+    const hoverWarmTimerRef = React.useRef<number | undefined>(undefined)
 
     const warmCardEntry = React.useCallback(() => {
         if (onClick || !shouldWarmEntryOnIntent(navigationPreloadMode, isSimulatedUser)) return
         preloadMediaEntry(link, { bypassBudget: shouldBypassPreloadBudget })
     }, [isSimulatedUser, link, navigationPreloadMode, onClick, shouldBypassPreloadBudget])
 
+    // Hover intent: only mount the (heavy) hover popup when the pointer actually rests on the card
+    // and the page is not scrolling. Otherwise, scrolling under a stationary cursor mounts and
+    // unmounts the popup of every card that passes by.
+    const requestPopup = React.useCallback(() => {
+        if (shouldRenderPopupRef.current || openPopupTimerRef.current) return
+        if (isPageScrolling()) return
+        openPopupTimerRef.current = window.setTimeout(() => {
+            openPopupTimerRef.current = undefined
+            if (isPageScrolling()) return
+            shouldRenderPopupRef.current = true
+            setShouldRenderPopup(true)
+            if (hoverWarmTimerRef.current) {
+                window.clearTimeout(hoverWarmTimerRef.current)
+            }
+            hoverWarmTimerRef.current = window.setTimeout(() => {
+                hoverWarmTimerRef.current = undefined
+                warmCardEntry()
+            }, 180)
+        }, 60)
+    }, [warmCardEntry])
+
     const handleCardMouseEnter = React.useCallback(() => {
         if (closePopupTimerRef.current) {
             window.clearTimeout(closePopupTimerRef.current)
             closePopupTimerRef.current = undefined
         }
-        setShouldRenderPopup(true)
-        warmCardEntry()
-    }, [warmCardEntry])
+        requestPopup()
+    }, [requestPopup])
+
+    const handleCardPointerMove = React.useCallback(() => {
+        requestPopup()
+    }, [requestPopup])
 
     const handleCardMouseLeave = React.useCallback(() => {
+        if (openPopupTimerRef.current) {
+            window.clearTimeout(openPopupTimerRef.current)
+            openPopupTimerRef.current = undefined
+        }
+        if (hoverWarmTimerRef.current) {
+            window.clearTimeout(hoverWarmTimerRef.current)
+            hoverWarmTimerRef.current = undefined
+        }
         if (closePopupTimerRef.current) {
             window.clearTimeout(closePopupTimerRef.current)
         }
         closePopupTimerRef.current = window.setTimeout(() => {
+            shouldRenderPopupRef.current = false
             setShouldRenderPopup(false)
             closePopupTimerRef.current = undefined
         }, 35)
@@ -224,6 +261,12 @@ export function MediaEntryCard<T extends "anime" | "manga">(props: MediaEntryCar
         return () => {
             if (closePopupTimerRef.current) {
                 window.clearTimeout(closePopupTimerRef.current)
+            }
+            if (openPopupTimerRef.current) {
+                window.clearTimeout(openPopupTimerRef.current)
+            }
+            if (hoverWarmTimerRef.current) {
+                window.clearTimeout(hoverWarmTimerRef.current)
             }
         }
     }, [])
@@ -254,6 +297,7 @@ export function MediaEntryCard<T extends "anime" | "manga">(props: MediaEntryCar
             className={props.containerClassName}
             data-list-data={stringifiedListData}
             onPointerEnter={handleCardMouseEnter}
+            onPointerMove={handleCardPointerMove}
             onPointerLeave={handleCardMouseLeave}
         >
 
@@ -417,7 +461,7 @@ export function MediaEntryCard<T extends "anime" | "manga">(props: MediaEntryCar
                 progress={listData?.progress}
                 progressTotal={progressTotal}
                 startDate={media.startDate}
-                bannerImage={media.coverImage?.extraLarge || ""}
+                bannerImage={media.coverImage?.large || media.coverImage?.extraLarge || ""}
                 isAdult={media.isAdult}
                 showLibraryBadge={showLibraryBadge}
                 blurAdultContent={serverStatus?.settings?.anilist?.blurAdultContent}

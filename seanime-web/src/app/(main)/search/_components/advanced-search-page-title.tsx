@@ -1,12 +1,18 @@
 import { __advancedSearch_getValue, __advancedSearch_paramsAtom } from "@/app/(main)/search/_lib/advanced-search.atoms"
-import { useAtomValue } from "jotai/react"
+import { isTitleFilterBypassActive } from "@/app/(main)/search/_lib/search-title-bypass"
+import { Badge } from "@/components/ui/badge"
+import { IconButton } from "@/components/ui/button"
+import { useAtom } from "jotai/react"
 import capitalize from "lodash/capitalize"
 import startCase from "lodash/startCase"
 import React from "react"
+import { LuX } from "react-icons/lu"
 
 export function AdvancedSearchPageTitle() {
 
-    const params = useAtomValue(__advancedSearch_paramsAtom)
+    const [params, setParams] = useAtom(__advancedSearch_paramsAtom)
+    const hasTitle = Boolean(params.title && params.title.trim().length > 0)
+    const bypassActive = isTitleFilterBypassActive(params)
 
     const title = React.useMemo(() => {
         let str = ""
@@ -32,17 +38,36 @@ export function AdvancedSearchPageTitle() {
         return params.type === "anime" ? "Most liked shows" : "Most liked manga"
     }, [params.title, params.genre, params.sorting, params.type, params.season, params.year])
 
-    // const secondaryTitle = React.useMemo(() => {
-    //     let str = ""
-    //     if (params.season) str += ` ${capitalize(params.season)}`
-    //     if (params.year) str += ` ${params.year}`
-    //     return str || null
-    // }, [params.genre, params.season, params.year])
+    const handleClearTitle = React.useCallback(() => {
+        setParams(draft => {
+            draft.title = null
+            draft.titleBypassFilters = false
+        })
+    }, [setParams])
 
     return (
-        <div data-advanced-search-page-title-container>
+        <div
+            data-advanced-search-page-title-container
+            className="flex items-center justify-center xl:justify-start gap-2 flex-wrap"
+        >
             <h2 data-advanced-search-page-title className="line-clamp-2">{title}</h2>
-            {/*{secondaryTitle && <p className="text-xl line-clamp-1">{secondaryTitle}</p>}*/}
+            {hasTitle && (
+                <IconButton
+                    data-advanced-search-clear-title-button
+                    aria-label="Clear title search"
+                    title="Clear title search"
+                    icon={<LuX />}
+                    intent="gray-subtle"
+                    size="sm"
+                    rounded
+                    onClick={handleClearTitle}
+                />
+            )}
+            {bypassActive && (
+                <Badge size="sm" intent="gray" data-advanced-search-bypass-badge>
+                    All filters bypassed
+                </Badge>
+            )}
         </div>
     )
 }

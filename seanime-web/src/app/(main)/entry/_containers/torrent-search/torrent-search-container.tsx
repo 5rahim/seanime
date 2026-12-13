@@ -18,6 +18,10 @@ import {
     __torrentSearch_fileSelectionTorrentAtom,
     TorrentstreamFileSelectionModal,
 } from "@/app/(main)/entry/_containers/torrent-stream/torrent-stream-file-selection-modal"
+import {
+    buildManualAnimeTorrentFromMagnet,
+    extractMagnetFromDataTransfer,
+} from "@/app/(main)/_features/magnet-drop/magnet-utils"
 import { LuffyError } from "@/components/shared/luffy-error"
 import { SeaLink } from "@/components/shared/sea-link"
 import { Alert } from "@/components/ui/alert"
@@ -37,7 +41,9 @@ import { subDays, subMonths } from "date-fns"
 import { atom, useSetAtom } from "jotai"
 import React, { startTransition } from "react"
 import { FiSearch } from "react-icons/fi"
+import { BiMagnet } from "react-icons/bi"
 import { LuClock3, LuCornerLeftDown, LuFileSearch, LuLoaderCircle, LuPlus, LuSave } from "react-icons/lu"
+import { toast } from "sonner"
 
 export const __torrentSearch_selectedTorrentsAtom = atom<HibikeTorrent_AnimeTorrent[]>([])
 
@@ -46,24 +52,37 @@ export function TorrentSearchContainer({ type, entry }: { type: TorrentSelection
     const serverStatus = useServerStatus()
 
     const shouldLookForBatches = React.useMemo(() => {
+        const startDate = entry.media?.startDate?.year && entry.media?.startDate?.month && entry.media?.startDate?.day
+            ? new Date(entry.media.startDate.year, entry.media.startDate.month - 1, entry.media.startDate.day)
+            : null
         const endedDate = entry.media?.endDate?.year ? new Date(entry.media?.endDate?.year,
             entry.media?.endDate?.month ? entry.media?.endDate?.month - 1 : 0,
             entry.media?.endDate?.day || 0) : null
         const now = new Date()
+
+        // Full-season simultaneous drops (e.g. Netflix/ONA batch releases) release all episodes within 48h.
+        const isSimultaneousDrop = Boolean(
+            entry.media?.status === "FINISHED" &&
+            (entry.media?.episodes ?? 0) > 1 &&
+            startDate &&
+            endedDate &&
+            Math.abs(endedDate.getTime() - startDate.getTime()) <= 2 * 24 * 60 * 60 * 1000,
+        )
+
         let flag = true
 
         if (type === "download") {
-            if (endedDate && subDays(now, 6) < endedDate) {
+            if (!isSimultaneousDrop && endedDate && subDays(now, 6) < endedDate) {
                 flag = false
             }
             return !!downloadInfo?.canBatch && !!downloadInfo?.episodesToDownload?.length && flag
         } else {
-            if (endedDate && subMonths(now, 1) < endedDate) {
+            if (!isSimultaneousDrop && endedDate && subMonths(now, 1) < endedDate) {
                 flag = false
             }
-            return !!downloadInfo?.canBatch && flag
+            return (!!downloadInfo?.canBatch || isSimultaneousDrop) && flag
         }
-    }, [downloadInfo?.canBatch, downloadInfo?.episodesToDownload?.length, type, entry.media?.endDate])
+    }, [downloadInfo?.canBatch, downloadInfo?.episodesToDownload?.length, type, entry.media?.startDate, entry.media?.endDate, entry.media?.status, entry.media?.episodes])
 
     const hasEpisodesToDownload = React.useMemo(() => !!downloadInfo?.episodesToDownload?.length, [downloadInfo?.episodesToDownload?.length])
     const [isAdult, setIsAdult] = React.useState(entry.media?.isAdult === true)
@@ -176,6 +195,8 @@ export function TorrentSearchContainer({ type, entry }: { type: TorrentSelection
      */
 
     const { torrentSearchStreamEpisode } = useTorrentSearchSelectedStreamEpisode()
+    const setFileSelectionTorrent = useSetAtom(__torrentSearch_fileSelectionTorrentAtom)
+    const [magnetDropActive, setMagnetDropActive] = React.useState(false)
 
     const providerOptions = React.useMemo(() => [
         ...(providerExtensions?.map(ext => ({
@@ -264,6 +285,36 @@ export function TorrentSearchContainer({ type, entry }: { type: TorrentSelection
                                 }}
                             />
                         </div>}
+
+                    {(type === "torrentstream-select" || type === "torrentstream-select-file") && !!torrentSearchStreamEpisode?.aniDBEpisode && (
+                        <div
+                            data-torrent-search-magnet-dropzone
+                            onDragOver={e => {
+                                e.preventDefault()
+                                e.dataTransfer.dropEffect = "copy"
+                                setMagnetDropActive(true)
+                            }}
+                            onDragLeave={() => setMagnetDropActive(false)}
+                            onDrop={e => {
+                                setMagnetDropActive(false)
+                                const magnet = extractMagnetFromDataTransfer(e.dataTransfer)
+                                if (!magnet) return
+                                e.preventDefault()
+                                e.stopPropagation()
+                                setFileSelectionTorrent(buildManualAnimeTorrentFromMagnet(magnet))
+                                toast.info("Loading files from magnet...")
+                            }}
+                            className={cn(
+                                "flex items-center gap-2.5 rounded-xl border border-dashed px-3 py-2.5 text-xs text-[--muted] transition",
+                                magnetDropActive
+                                    ? "border-brand-400 bg-brand-500/15 text-white"
+                                    : "border-[--border] bg-gray-900/40 hover:border-white/25",
+                            )}
+                        >
+                            <BiMagnet className="text-base text-brand-300 shrink-0" />
+                            <span>Drop a magnet link here to pick a file and stream for this episode</span>
+                        </div>
+                    )}
 
                     <div className="flex flex-wrap gap-3 items-center w-full" data-torrent-search-main-params>
                         <div className="w-[200px]" data-torrent-search-container-param-container-provider-select-container>
@@ -625,7 +676,7 @@ export function TorrentSearchContainer({ type, entry }: { type: TorrentSelection
 
             {type === "download" && <TorrentDownloadFileSelection entry={entry} />}
 
-            {type === "torrentstream-select-file" && <TorrentstreamFileSelectionModal entry={entry} />}
+            {(type === "torrentstream-select" || type === "torrentstream-select-file") && <TorrentstreamFileSelectionModal entry={entry} />}
             {type === "debridstream-select-file" && <DebridStreamFileSelectionModal entry={entry} />}
         </>
     )

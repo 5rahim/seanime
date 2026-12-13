@@ -47,6 +47,11 @@ type (
 		lastFileCleanup             time.Time
 		lastMetadataDuration        time.Duration // Track the duration of the last metadata fetch
 		lastProgressLog             time.Time     // Track when we last logged progress
+
+		cacheMu           sync.Mutex
+		maxCachedEpisodes int
+		cachedEpisodes    []cachedEpisodeEntry
+		cacheLoadedDir    string
 	}
 
 	TorrentStatus struct {
@@ -72,6 +77,7 @@ func NewClient(repository *Repository) *Client {
 		currentTorrent:              mo.None[*torrent.Torrent](),
 		stopCh:                      make(chan struct{}),
 		mediaPlayerPlaybackStatusCh: make(chan *mediaplayer.PlaybackStatus, 1),
+		maxCachedEpisodes:           defaultMaxCachedEpisodes,
 	}
 
 	return ret
@@ -149,7 +155,7 @@ func (c *Client) initializeClient() error {
 	}
 	c.repository.logger.Info().Msgf("torrentstream: Initialized torrent client on port %d", settings.TorrentClientPort)
 	c.torrentClient = mo.Some(client)
-	c.dropTorrents()
+	c.syncCacheOnStartup()
 	c.mu.Unlock()
 
 	go func(ctx context.Context) {
@@ -378,6 +384,30 @@ func (c *Client) addTorrentMagnet(ctx context.Context, magnet string) (*torrent.
 		return nil, errors.New("torrent client is not initialized")
 	}
 
+	if parsed, parseErr := metainfo.ParseMagnetUri(magnet); parseErr == nil {
+		if downloadDir, ok := c.cacheDownloadDir(); ok {
+			metaPath := c.cachedMetainfoPath(downloadDir, parsed.InfoHash.HexString())
+			if info, statErr := os.Stat(metaPath); statErr == nil && !info.IsDir() && info.Size() > 0 {
+				if t, fileErr := c.torrentClient.MustGet().AddTorrentFromFile(metaPath); fileErr == nil {
+					if len(parsed.Trackers) > 0 {
+						t.AddTrackers([][]string{parsed.Trackers})
+					}
+					select {
+					case <-t.GotInfo():
+						c.lastMetadataDuration = 0
+						c.onTorrentInfoLoaded(t)
+						c.repository.logger.Info().Msgf("torrentstream: Loaded cached torrent metadata: %s", t.InfoHash().HexString())
+						return t, nil
+					case <-t.Closed():
+					case <-ctx.Done():
+						t.Drop()
+						return nil, ctx.Err()
+					}
+				}
+			}
+		}
+	}
+
 	t, err := c.torrentClient.MustGet().AddMagnet(magnet)
 	if err != nil {
 		return nil, err
@@ -485,17 +515,21 @@ func (c *Client) addTorrentFromDownloadURL(ctx context.Context, url string) (*to
 	return t, nil
 }
 
-// Shutdown closes the torrent client and drops all torrents.
+// Shutdown closes the torrent client and drops all active torrents without wiping the episode cache.
 // This SHOULD NOT be called if you don't intend to reinitialize the client.
 func (c *Client) Shutdown() (errs []error) {
 	if c.torrentClient.IsAbsent() {
 		return
 	}
-	c.dropTorrents()
+	c.dropActiveTorrents()
 	c.currentTorrent = mo.None[*torrent.Torrent]()
+	c.currentFile = mo.None[*torrent.File]()
 	c.currentTorrentStatus = TorrentStatus{}
 	c.repository.logger.Debug().Msg("torrentstream: Closing torrent client")
-	return c.torrentClient.MustGet().Close()
+	errs = c.torrentClient.MustGet().Close()
+	c.torrentClient = mo.None[*torrent.Client]()
+	c.pruneEpisodeCacheWithoutActive()
+	return errs
 }
 
 func (c *Client) FindTorrent(infoHash string) (*torrent.Torrent, error) {
@@ -525,7 +559,9 @@ func (c *Client) RemoveTorrent(infoHash string) error {
 		if t.InfoHash().AsString() == infoHash {
 			droppedHash := t.InfoHash()
 			t.Drop()
-			c.removeTorrentFiles(droppedHash)
+			if !c.isInfoHashCached(droppedHash) {
+				c.removeTorrentFiles(droppedHash)
+			}
 			c.repository.logger.Debug().Msgf("torrentstream: Removed torrent: %s", infoHash)
 			return nil
 		}
@@ -602,38 +638,32 @@ func (c *Client) cleanupActiveTorrentFiles() {
 	}
 }
 
-func (c *Client) dropTorrents() {
+func (c *Client) dropActiveTorrents() {
 	if c.torrentClient.IsAbsent() {
 		return
 	}
-	c.repository.logger.Trace().Msg("torrentstream: Dropping all torrents")
+	c.repository.logger.Trace().Msg("torrentstream: Dropping active torrents")
 
 	for _, t := range c.torrentClient.MustGet().Torrents() {
 		t.Drop()
 	}
 
-	if c.repository.settings.IsPresent() {
-		// Delete all torrents
-		fe, err := os.ReadDir(c.repository.settings.MustGet().DownloadDir)
-		if err == nil {
-			for _, f := range fe {
-				if f.IsDir() {
-					_ = os.RemoveAll(path.Join(c.repository.settings.MustGet().DownloadDir, f.Name()))
-				}
-			}
-		}
-	}
-
-	c.repository.logger.Debug().Msg("torrentstream: Dropped all torrents")
+	c.repository.logger.Debug().Msg("torrentstream: Dropped active torrents")
 }
 
-// dropExcessTorrents drops all torrents except the current stream, prepared stream, and explicit keep hashes.
+func (c *Client) dropTorrents() {
+	c.dropActiveTorrents()
+	c.clearEpisodeCache()
+}
+
+// dropExcessTorrents drops inactive torrents from the client while retaining cached episodes on disk
+// (up to maxCachedEpisodes) and pruning only evicted/uncached files.
 func (c *Client) dropExcessTorrents(keep ...metainfo.Hash) {
 	if c.torrentClient.IsAbsent() {
 		return
 	}
 
-	// Collect info hashes we want to keep
+	// Collect info hashes we want to keep loaded in the BitTorrent client
 	keepHashes := make(map[metainfo.Hash]bool)
 	for _, hash := range keep {
 		keepHashes[hash] = true
@@ -650,22 +680,30 @@ func (c *Client) dropExcessTorrents(keep ...metainfo.Hash) {
 		keepHashes[prepared.Torrent.InfoHash()] = true
 	}
 
-	// Drop torrents that aren't in the keep list
+	// Keep active magnet preview torrent
+	c.repository.previewTorrentMu.Lock()
+	if c.repository.previewTorrent != nil {
+		keepHashes[c.repository.previewTorrent.InfoHash()] = true
+	}
+	c.repository.previewTorrentMu.Unlock()
+
+	// Drop torrents that aren't in the active keep list so handles/peers are released
 	droppedCount := 0
 	for _, t := range c.torrentClient.MustGet().Torrents() {
 		infoHash := t.InfoHash()
 		if !keepHashes[infoHash] {
-			c.repository.logger.Trace().Msgf("torrentstream: Dropping excess torrent: %s", infoHash)
+			c.repository.logger.Trace().Msgf("torrentstream: Dropping inactive torrent from client: %s", infoHash)
 			t.Drop()
 			droppedCount++
-
-			c.removeTorrentFiles(infoHash)
 		}
 	}
 
 	if droppedCount > 0 {
-		c.repository.logger.Debug().Msgf("torrentstream: Dropped %d excess torrent(s)", droppedCount)
+		c.repository.logger.Debug().Msgf("torrentstream: Dropped %d inactive torrent(s) from client", droppedCount)
 	}
+
+	// Prune only evicted/uncached directories and files on disk, keeping up to maxCachedEpisodes cached episodes
+	c.pruneEpisodeCache(keep...)
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -684,6 +722,21 @@ func (c *Client) getTorrentPercentage(t mo.Option[*torrent.Torrent], f mo.Option
 	return float64(f.MustGet().BytesCompleted()) / float64(f.MustGet().Length()) * 100
 }
 
+func (c *Client) hasCompletedFile(t *torrent.Torrent, file *torrent.File) bool {
+	if t == nil || file == nil || file.Length() <= 0 {
+		return false
+	}
+	filePath, ok := c.torrentFilePath(t, file)
+	if !ok {
+		return false
+	}
+	info, err := os.Stat(filePath)
+	if err != nil || info.IsDir() || info.Size() != file.Length() {
+		return false
+	}
+	return true
+}
+
 // readyToStream determines if enough of the file has been downloaded to begin streaming.
 // Requires the first contiguous playback window to be complete.
 func (c *Client) readyToStream() bool {
@@ -693,6 +746,10 @@ func (c *Client) readyToStream() bool {
 
 	file := c.currentFile.MustGet()
 	torrent := c.currentTorrent.MustGet()
+
+	if c.hasCompletedFile(torrent, file) {
+		return true
+	}
 
 	// If metadata/info is not loaded yet, fallback to aggregate check
 	if torrent.Info() == nil {

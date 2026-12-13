@@ -24,6 +24,7 @@ import (
 	"seanime/internal/util/result"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	itorrent "github.com/anacrolix/torrent"
 	"github.com/rs/zerolog"
@@ -60,6 +61,9 @@ type (
 
 		previousStreamOptions mo.Option[*StartStreamOptions]
 		preloadedStream       mo.Option[*preloadedStream]
+		previewTorrentMu      sync.Mutex
+		previewTorrent        *itorrent.Torrent
+		previewTimer          *time.Timer
 		streamActionMu        sync.Mutex
 		startRequestId        atomic.Uint64
 		startCancelMu         sync.Mutex

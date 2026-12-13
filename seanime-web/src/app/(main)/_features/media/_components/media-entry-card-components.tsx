@@ -29,57 +29,44 @@ type MediaEntryCardImageProps = React.ComponentProps<typeof SeaImage> & {
 function MediaEntryCardImage(props: MediaEntryCardImageProps) {
     const {
         className,
-        loadedClassName = "opacity-100 scale-100",
+        loadedClassName = "opacity-100",
         src,
         onLoad,
         faster,
         ...rest
     } = props
 
-    const [loaded, setLoaded] = React.useState<"not-loaded" | "loaded" | "end">("not-loaded")
-    const [prevSrc, setPrevSrc] = React.useState(src)
+    const [isLoaded, setIsLoaded] = React.useState(false)
     const imageRef = React.useRef<HTMLImageElement | null>(null)
 
-    if (src !== prevSrc) {
-        setPrevSrc(src)
-        setLoaded("not-loaded")
-    }
-
-    React.useEffect(() => {
-        if (loaded !== "loaded") return
-
-        const timeout = setTimeout(() => {
-            setLoaded("end")
-        }, 1000)
-
-        return () => clearTimeout(timeout)
-    }, [loaded])
+    React.useLayoutEffect(() => {
+        const el = imageRef.current
+        if (el && el.complete && el.naturalWidth > 0) {
+            setIsLoaded(true)
+        } else {
+            setIsLoaded(false)
+        }
+    }, [src])
 
     return (
         <>
-            <span
+            {!isLoaded && <span
                 aria-hidden="true"
-                className={cn(
-                    "absolute inset-0 z-0 bg-gradient-to-br from-gray-900/80 via-gray-800/70 to-gray-950/80",
-                    loaded !== "not-loaded" ? "opacity-0" : "opacity-100",
-                )}
-            />
+                className="absolute inset-0 z-0 bg-gradient-to-br from-gray-900/80 via-gray-800/70 to-gray-950/80"
+            />}
             <SeaImage
                 ref={imageRef}
                 {...rest}
                 src={src}
                 decoding="async"
                 onLoad={(event) => {
-                    setLoaded("loaded")
+                    setIsLoaded(true)
                     onLoad?.(event)
                 }}
                 className={cn(
                     className,
-                    "transition-[opacity,transform] ease-out motion-reduce:transition-none",
-                    faster ? "duration-200" : loaded === "end" ? "duration-200" : "duration-400",
-                    loaded !== "not-loaded" ? loadedClassName : (
-                        faster ? "opacity-10" : "opacity-0 scale-[0.95]"
-                    ),
+                    "transition-opacity duration-150 ease-out motion-reduce:transition-none",
+                    isLoaded ? loadedClassName : "opacity-0",
                 )}
             />
         </>
@@ -183,19 +170,21 @@ export const MediaEntryCardHoverPopup = React.memo((props: MediaEntryCardHoverPo
     // const markBorderRenderingArtifacts = useAtomValue(__ui_fixBorderRenderingArtifacts)
     const markBorderRenderingArtifacts = true
 
+    // Perf: the popup is only mounted while it is actually shown. Previously every card kept an invisible
+    // `transform-gpu` popup in the DOM, which forced one GPU compositing layer per card.
+    if (!shouldRenderPopup) return null
+
     return (
         <div
             data-media-entry-card-hover-popup
-            data-state={shouldRenderPopup ? "open" : "closed"}
+            data-state="open"
             className={cn(
                 "group/media-entry-card-popup",
                 !ts.enableMediaCardBlurredBackground ? "bg-[--media-card-popup-background]" : "bg-gray-950/90 backdrop-blur-sm",
-                "absolute z-[15] opacity-0 scale-100 border border-[rgb(255_255_255_/_5%)] duration-150",
-                "group-hover/media-entry-card:opacity-100 group-hover/media-entry-card:scale-100",
-                "group-focus-visible/media-entry-card:opacity-100 group-focus-visible/media-entry-card:scale-100",
-                "focus-visible:opacity-100 focus-visible:scale-100",
-                "h-[105%] w-[100%] -top-[5%] rounded-[0.7rem] transition ease-in-out",
-                "transform-gpu will-change-[opacity,transform] [contain:layout_paint_style]",
+                "absolute z-[15] opacity-100 border border-[rgb(255_255_255_/_5%)]",
+                "animate-in fade-in-0 duration-150",
+                "h-[105%] w-[100%] -top-[5%] rounded-[0.7rem]",
+                "[contain:layout_paint_style]",
                 "focus-visible:ring-2 ring-brand-400 focus-visible:outline-0",
                 "hidden lg:block", // Hide on small screens
                 markBorderRenderingArtifacts && "w-[103%] -left-[1.5%]",

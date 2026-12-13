@@ -10,6 +10,7 @@ import { ContinueWatching } from "@/app/(main)/_features/anime-library/_containe
 import { ContinueWatchingHeader } from "@/app/(main)/_features/anime-library/_containers/continue-watching-header"
 import { CustomLibraryBanner } from "@/app/(main)/_features/anime-library/_containers/custom-library-banner"
 import { IgnoredFileManager } from "@/app/(main)/_features/anime-library/_containers/ignored-file-manager"
+import { RecentlyWatched } from "@/app/(main)/_features/anime-library/_containers/recently-watched"
 import { __scanner_modalIsOpen } from "@/app/(main)/_features/anime-library/_containers/scanner-modal"
 import { UnknownMediaManager } from "@/app/(main)/_features/anime-library/_containers/unknown-media-manager"
 import { UnmatchedFileManager } from "@/app/(main)/_features/anime-library/_containers/unmatched-file-manager"
@@ -179,6 +180,7 @@ export function HomeScreen() {
                     )}
                 />
 
+                <MkvShelf />
                 <div className="text-center space-y-6 py-10 z-[10] relative">
                     <h2>Your home screen is empty</h2>
 
@@ -316,6 +318,7 @@ export function HomeScreen() {
                 )}
             />
 
+            <MkvShelf />
             {/*Custom Library Banner*/}
             {(!!ts.libraryScreenCustomBannerImage
                 && ts.libraryScreenBannerType === ThemeLibraryScreenBannerType.Custom
@@ -501,6 +504,20 @@ export function HomeScreenItem(props: HomeScreenItemProps) {
                     episodes={continueWatchingList}
                     isLoading={isLoading}
                     withTitle={index === 0}
+                />
+            </>
+        )
+    }
+
+    if (item.type === "anime-recently-watched") {
+        return (
+            <>
+                <RecentlyWatched
+                    libraryCollectionList={libraryCollectionList}
+                    streamingMediaIds={streamingMediaIds}
+                    type={item.options?.layout || "carousel"}
+                    filter={item.options?.filter || "unfinished"}
+                    maxItems={item.options?.maxItems || 20}
                 />
             </>
         )
@@ -728,17 +745,29 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { libraryCollectionProps, item } = props
     const {} = libraryCollectionProps
 
-    const now = new Date()
-    const twoWeeksBefore = addDays(now, -14)
-    const weekBefore = addDays(now, -7)
-    const weekAfter = addDays(now, 7)
-    const twoWeeksAfter = addDays(now, 14)
+    const {
+        nowSec,
+        twoWeeksBeforeSec,
+        weekBeforeSec,
+        weekAfterSec,
+        twoWeeksAfterSec,
+    } = React.useMemo(() => {
+        const bucket = Math.floor(Date.now() / (5 * 60 * 1000)) * 5 * 60 * 1000
+        const now = new Date(bucket)
+        return {
+            nowSec: Math.floor(now.getTime() / 1000),
+            twoWeeksBeforeSec: Math.floor(addDays(now, -14).getTime() / 1000),
+            weekBeforeSec: Math.floor(addDays(now, -7).getTime() / 1000),
+            weekAfterSec: Math.floor(addDays(now, 7).getTime() / 1000),
+            twoWeeksAfterSec: Math.floor(addDays(now, 14).getTime() / 1000),
+        }
+    }, [])
 
     const { data: previous1, isLoading: loadingPrevious1 } = useAnilistListRecentAiringAnime({
         page: 1,
         perPage: 100,
-        airingAt_lesser: Math.floor(weekBefore.getTime() / 1000),
-        airingAt_greater: Math.floor(twoWeeksBefore.getTime() / 1000),
+        airingAt_lesser: weekBeforeSec,
+        airingAt_greater: twoWeeksBeforeSec,
         notYetAired: false,
         sort: ["TIME"],
     })
@@ -746,8 +775,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: previous2, isLoading: loadingPrevious2 } = useAnilistListRecentAiringAnime({
         page: 2,
         perPage: 100,
-        airingAt_lesser: Math.floor(weekBefore.getTime() / 1000),
-        airingAt_greater: Math.floor(twoWeeksBefore.getTime() / 1000),
+        airingAt_lesser: weekBeforeSec,
+        airingAt_greater: twoWeeksBeforeSec,
         notYetAired: false,
         sort: ["TIME"],
     })
@@ -755,8 +784,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: previous3, isLoading: loadingPrevious3 } = useAnilistListRecentAiringAnime({
         page: 1,
         perPage: 200,
-        airingAt_lesser: Math.floor(now.getTime() / 1000),
-        airingAt_greater: Math.floor(weekBefore.getTime() / 1000),
+        airingAt_lesser: nowSec,
+        airingAt_greater: weekBeforeSec,
         notYetAired: false,
         sort: ["TIME"],
     })
@@ -764,8 +793,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: previous4, isLoading: loadingPrevious4 } = useAnilistListRecentAiringAnime({
         page: 2,
         perPage: 200,
-        airingAt_lesser: Math.floor(now.getTime() / 1000),
-        airingAt_greater: Math.floor(weekBefore.getTime() / 1000),
+        airingAt_lesser: nowSec,
+        airingAt_greater: weekBeforeSec,
         notYetAired: false,
         sort: ["TIME"],
     })
@@ -773,8 +802,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: next1, isLoading: loadingNext1 } = useAnilistListRecentAiringAnime({
         page: 1,
         perPage: 100,
-        airingAt_lesser: Math.floor(weekAfter.getTime() / 1000),
-        airingAt_greater: Math.floor(now.getTime() / 1000),
+        airingAt_lesser: weekAfterSec,
+        airingAt_greater: nowSec,
         notYetAired: true,
         sort: ["TIME"],
     })
@@ -782,8 +811,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: next2, isLoading: loadingNext2 } = useAnilistListRecentAiringAnime({
         page: 2,
         perPage: 100,
-        airingAt_lesser: Math.floor(weekAfter.getTime() / 1000),
-        airingAt_greater: Math.floor(now.getTime() / 1000),
+        airingAt_lesser: weekAfterSec,
+        airingAt_greater: nowSec,
         notYetAired: true,
         sort: ["TIME"],
     })
@@ -791,8 +820,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: next3, isLoading: loadingNext3 } = useAnilistListRecentAiringAnime({
         page: 1,
         perPage: 100,
-        airingAt_lesser: Math.floor(twoWeeksAfter.getTime() / 1000),
-        airingAt_greater: Math.floor(weekAfter.getTime() / 1000),
+        airingAt_lesser: twoWeeksAfterSec,
+        airingAt_greater: weekAfterSec,
         notYetAired: true,
         sort: ["TIME"],
     })
@@ -800,8 +829,8 @@ function GlobalAnimeScheduleCalendar(props: { libraryCollectionProps: HandleLibr
     const { data: next4, isLoading: loadingNext4 } = useAnilistListRecentAiringAnime({
         page: 2,
         perPage: 100,
-        airingAt_lesser: Math.floor(twoWeeksAfter.getTime() / 1000),
-        airingAt_greater: Math.floor(weekAfter.getTime() / 1000),
+        airingAt_lesser: twoWeeksAfterSec,
+        airingAt_greater: weekAfterSec,
         notYetAired: true,
         sort: ["TIME"],
     })
@@ -1071,3 +1100,4 @@ function InvalidHomeItem(props: { item: Models_HomeItem }) {
         </PageWrapper>
     )
 }
+import { MkvShelf } from "../mkv-drop/mkv-drop"

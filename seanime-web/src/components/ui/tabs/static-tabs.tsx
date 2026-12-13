@@ -56,6 +56,7 @@ export type StaticTabsItem = {
     icon?: React.ReactNode,
     iconType?: React.ElementType,
     onClick?: () => void,
+    onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>,
     isCurrent: boolean
     addon?: React.ReactNode,
 }
@@ -102,6 +103,7 @@ export const StaticTabs = React.forwardRef<HTMLElement, StaticTabsProps>((props,
                 <SeaLink
                     key={tab.name}
                     href={tab.href ?? "#"}
+                    onClick={tab.onLinkClick}
                     className={cn(
                         StaticTabsAnatomy.trigger(),
                         overrideClass,

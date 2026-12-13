@@ -35,6 +35,7 @@ export const enum WSEvents {
     EXTENSION_UPDATES_FOUND = "extension-updates-found",
     PLUGIN_UNLOADED = "plugin-unloaded",
     PLUGIN_LOADED = "plugin-loaded",
+    NOT_INTERESTED_STATE_UPDATED = "not-interested-state-updated",
     EXTENSION_PROMPT = "extension-prompt",
     EXTENSION_PROMPT_SYNC = "extension-prompt-sync",
     EXTENSION_PROMPT_RESPONSE = "extension-prompt-response",

@@ -1,6 +1,7 @@
 import { AL_MediaFormat, AL_MediaSeason, AL_MediaSort, AL_MediaStatus } from "@/api/generated/types"
 import { useListCustomSourceExtensions } from "@/api/hooks/extensions.hooks.ts"
 import { CustomLibraryBanner } from "@/app/(main)/_features/anime-library/_containers/custom-library-banner"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { AdvancedSearchList } from "@/app/(main)/search/_components/advanced-search-list"
 import { AdvancedSearchOptions } from "@/app/(main)/search/_components/advanced-search-options"
 import { AdvancedSearchPageTitle } from "@/app/(main)/search/_components/advanced-search-page-title"
@@ -20,6 +21,7 @@ import { useMount } from "react-use"
 export default function Page() {
     const router = useRouter()
     const urlParams = useSearchParams()
+    const titleUrlParam = urlParams.get("title")
     const sortingUrlParam = urlParams.get("sorting")
     const genreUrlParam = urlParams.get("genre")
     const statusUrlParam = urlParams.get("status")
@@ -32,13 +34,15 @@ export default function Page() {
     const setParams = useSetAtom(__advancedSearch_paramsAtom)
 
     const { data: customSources } = useListCustomSourceExtensions()
+    const notInterested = useNotInterestedState()
 
 
     useMount(() => {
-        if (sortingUrlParam || genreUrlParam || statusUrlParam || formatUrlParam || seasonUrlParam || yearUrlParam || typeUrlParam || tagsUrlParam) {
+        if (titleUrlParam || sortingUrlParam || genreUrlParam || statusUrlParam || formatUrlParam || seasonUrlParam || yearUrlParam || typeUrlParam || tagsUrlParam) {
             setParams({
                 active: true,
-                title: null,
+                title: titleUrlParam || null,
+                titleBypassFilters: false,
                 sorting: sortingUrlParam ? [sortingUrlParam as AL_MediaSort] : null,
                 status: statusUrlParam ? [statusUrlParam as AL_MediaStatus] : null,
                 genre: genreUrlParam ? [genreUrlParam] : null,
@@ -50,6 +54,8 @@ export default function Page() {
                 isAdult: false,
                 countryOfOrigin: null,
                 animeOrigin: "all",
+                seriesSeason: "all",
+                includeWatched: false,
                 studio: null,
                 mainStudioOnly: false,
                 type: (formatUrlParam as AL_MediaFormat) === "MANGA" ? "manga" : (typeUrlParam as "anime" | "manga") || "anime",
@@ -60,7 +66,11 @@ export default function Page() {
     return (
         <>
             <CustomLibraryBanner discrete />
-            <PageWrapper data-search-page-container className="space-y-6 px-4 md:p-8 pt-0 pb-10">
+            <PageWrapper
+                data-search-page-container
+                data-ni-native-managed={notInterested.active ? "true" : undefined}
+                className="space-y-6 px-4 md:p-8 pt-0 pb-10"
+            >
                 <div className="flex items-center gap-3">
                     <SeaLink href={`/discover`}>
                         <Button leftIcon={<LuCompass className="text-xl" />} rounded intent="gray-outline" size="md">

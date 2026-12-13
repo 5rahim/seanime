@@ -13,6 +13,10 @@ func (h *Handler) getAnimeEpisodeCollection(c echo.Context, mId int) (*anime.Epi
 		anime.ClearEpisodeCollectionCache()
 	})
 
+	if ec, ok := anime.GetCachedEpisodeCollection(mId); ok {
+		return ec, nil
+	}
+
 	completeAnime, animeMetadata, err := h.App.TorrentstreamRepository.GetMediaInfo(c.Request().Context(), mId)
 	if err != nil {
 		return nil, err

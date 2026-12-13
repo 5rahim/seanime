@@ -69,6 +69,7 @@ declare global {
             clipboard: {
                 writeText: (text: string) => Promise<void>;
             };
+            getDroppedFilePath?: (file: File) => string | null;
             checkForUpdates: () => Promise<any>;
             installUpdate: () => Promise<any>;
             killServer: () => Promise<any>;
@@ -78,7 +79,7 @@ declare global {
             };
             mpvCore: {
                 createTempSubtitle: (filename: string, content: string) => Promise<string>;
-                writeConfigFile: (content: string) => Promise<string | null>;
+                writeConfigFile: (content: string, options?: { stripSoraLyricsLua?: boolean }) => Promise<string | null>;
                 createScreenshotPath: () => Promise<string>;
                 saveScreenshot: (filePath: string, base64Data: string) => Promise<boolean>;
                 setLoggingEnabled: (enabled: boolean) => Promise<boolean>;
@@ -86,6 +87,10 @@ declare global {
                 getAnime4KDirectory: () => Promise<MpvCoreAnime4KDirectory>;
                 scanAnime4KDirectory: (directory: string) => Promise<MpvCoreAnime4KDirectory>;
                 openAnime4KDirectory: (directory?: string) => Promise<boolean>;
+                soraLyricsDetect?: (customPath?: string) => Promise<MpvCoreSoraLyricsDetectResult>;
+                soraLyricsResolve?: (options: MpvCoreSoraLyricsResolveRequest) => Promise<MpvCoreSoraLyricsResolveResponse>;
+                soraLyricsCancel?: (jobId?: string) => Promise<boolean>;
+                soraLyricsOpenReport?: (reportPath: string, customPath?: string) => Promise<boolean>;
             };
             powerSaveBlocker?: {
                 start: () => Promise<number>;
@@ -131,6 +136,52 @@ declare global {
             name: string;
             path: string;
         }>;
+    }
+
+    type MpvCoreSoraLyricsDisplayMode = "both" | "japanese" | "english" | "none";
+
+    interface MpvCoreSoraLyricsDetectResult {
+        available: boolean;
+        executablePath: string | null;
+    }
+
+    interface MpvCoreSoraLyricsTrack {
+        slot: string;
+        path: string;
+        input_path?: string;
+        title: string;
+        origin: string;
+        start: number;
+        end: number;
+        score?: number | null;
+        events?: number;
+        matched_lines?: number;
+    }
+
+    interface MpvCoreSoraLyricsResolvePayload {
+        status?: string;
+        series?: string;
+        episode?: number;
+        tracks?: MpvCoreSoraLyricsTrack[];
+        placements?: Record<string, { title?: string; start?: number; end?: number; method?: string; audio_similarity?: number | null }>;
+        notes?: string[];
+        retry_when_buffered?: boolean;
+        osd_notifications?: boolean;
+        report?: string;
+        message?: string;
+    }
+
+    interface MpvCoreSoraLyricsResolveRequest {
+        jobId: string;
+        executablePath?: string;
+        payload: Record<string, unknown>;
+    }
+
+    interface MpvCoreSoraLyricsResolveResponse {
+        ok: boolean;
+        cancelled?: boolean;
+        result?: MpvCoreSoraLyricsResolvePayload;
+        error?: string;
     }
 
     interface CastSessionState {

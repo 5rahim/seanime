@@ -253,3 +253,38 @@ export const mc_frameDrops = atom<Record<string, number>>({})
 
 export const mc_screenshotPromptOpenAtom = atom(false)
 export const mc_pendingScreenshotAtom = atom<{ base64Data: string } | null>(null)
+
+export interface MpvCoreSoraLyricsSettings {
+    enabled: boolean
+    displayMode: MpvCoreSoraLyricsDisplayMode
+    notifications: boolean
+    executablePath: string
+}
+
+export const mc_initialSoraLyricsSettings: MpvCoreSoraLyricsSettings = {
+    enabled: true,
+    displayMode: "both",
+    notifications: true,
+    executablePath: "",
+}
+
+const mc_soraLyricsSettingsRaw = atomWithStorage<Partial<MpvCoreSoraLyricsSettings>>(
+    "sea-mpv-core-soralyrics-v1",
+    mc_initialSoraLyricsSettings,
+    undefined,
+    { getOnInit: true },
+)
+
+export const mc_soraLyricsSettings = atom(
+    get => ({
+        ...mc_initialSoraLyricsSettings,
+        ...get(mc_soraLyricsSettingsRaw),
+    } as MpvCoreSoraLyricsSettings),
+    (get, set, update: MpvCoreSoraLyricsSettings | ((current: MpvCoreSoraLyricsSettings) => MpvCoreSoraLyricsSettings)) => {
+        const current = {
+            ...mc_initialSoraLyricsSettings,
+            ...get(mc_soraLyricsSettingsRaw),
+        } as MpvCoreSoraLyricsSettings
+        set(mc_soraLyricsSettingsRaw, typeof update === "function" ? update(current) : update)
+    },
+)

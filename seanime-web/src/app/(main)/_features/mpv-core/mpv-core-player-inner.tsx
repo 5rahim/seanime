@@ -31,6 +31,8 @@ import { useVideoCoreInSight, vc_inSight_open, VideoCoreInSight } from "@/app/(m
 import { useVideoCorePlaylist, useVideoCorePlaylistSetup } from "@/app/(main)/_features/video-core/video-core-playlist"
 import { vc_formatTime } from "@/app/(main)/_features/video-core/video-core.utils"
 import { useWebsocketMessageListener, useWebsocketSender } from "@/app/(main)/_hooks/handle-websockets"
+import { isDroppedMkv } from "../mkv-drop/mkv-history"
+import { MkvControls, useMkvCheckpoint } from "../mkv-drop/mkv-session"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
 import { PlaybackPlayPill } from "@/app/(main)/entry/_containers/torrent-stream/playback-play-pill"
 import { clientIdAtom } from "@/app/websocket-provider"
@@ -69,6 +71,15 @@ import {
     type MpvCoreNativeChapter,
     normalizeMpvChapterList,
 } from "./mpv-core"
+import {
+    awaitMpvPlayerRegistration,
+    createMpvRestoreEofGuard,
+    isRecoverableMpvStartupError,
+    type MpvRestoreEofGuard,
+    shouldClearMpvRestoreEofGuardOnPosition,
+    shouldRecoverFromMpvRestoreEof,
+    withMpvStartupTimeout,
+} from "./mpv-core-startup"
 import { MpvCoreCastButton } from "./mpv-core-cast-button"
 import { MpvCoreFloatingButtons } from "./mpv-core-floating-buttons"
 
@@ -103,6 +114,7 @@ import {
     mc_showChapterMarkers,
     mc_showStats,
     mc_skipData,
+    mc_soraLyricsSettings,
     mc_storedMuted,
     mc_storedSpeed,
     mc_storedVolume,
@@ -110,6 +122,7 @@ import {
     mc_tracks,
     mpvCore_stateAtom,
 } from "./mpv-core.atoms"
+import { isSoraLyricsTrack, useMpvCoreSoraLyrics } from "./use-mpv-core-soralyrics"
 
 type DocumentPictureInPictureApi = {
     requestWindow(options?: { width?: number; height?: number }): Promise<Window>
@@ -126,8 +139,10 @@ type MpvCorePlayerContentProps = {
 
 export function MpvCorePlayerInner() {
     const [mpvSettings] = useAtom(mc_settings)
+    const [soraLyricsSettings] = useAtom(mc_soraLyricsSettings)
     const [activeMpvConfig] = React.useState(mpvSettings.customMpvConfig)
     const [initialDeband] = React.useState(mpvSettings.deband)
+    const [stripSoraLyricsLua] = React.useState(soraLyricsSettings.enabled)
     const [configState, setConfigState] = React.useState({
         ready: !activeMpvConfig.trim(),
         path: null as string | null,
@@ -151,7 +166,7 @@ export function MpvCorePlayerInner() {
 
             setConfigState({ ready: false, path: null })
             try {
-                const path = await writeConfigFile(activeMpvConfig)
+                const path = await writeConfigFile(activeMpvConfig, { stripSoraLyricsLua })
                 if (!cancelled) {
                     setConfigState({ ready: true, path })
                 }
@@ -168,7 +183,7 @@ export function MpvCorePlayerInner() {
         return () => {
             cancelled = true
         }
-    }, [activeMpvConfig])
+    }, [activeMpvConfig, stripSoraLyricsLua])
 
     if (!configState.ready) return null
 
@@ -224,7 +239,53 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         playerId: expectedPlayerId,
         mpv: mpvOptions,
     })
-    const player = createdPlayer?.id === expectedPlayerId ? createdPlayer : null
+    const [registeredPlayer, setRegisteredPlayer] = React.useState<typeof createdPlayer>(null)
+    const startupRetryCountRef = React.useRef(0)
+    const startupRetryPlaybackIdRef = React.useRef<string | null>(null)
+
+    React.useEffect(() => {
+        if (!createdPlayer || createdPlayer.id !== expectedPlayerId) {
+            setRegisteredPlayer(null)
+            return
+        }
+
+        let cancelled = false
+
+        ;(async () => {
+            try {
+                const registered = await awaitMpvPlayerRegistration(createdPlayer as any, 10_000)
+                if (cancelled) return
+                if (registered) {
+                    setRegisteredPlayer(createdPlayer)
+                } else {
+                    setRegisteredPlayer(null)
+                }
+            }
+            catch (error) {
+                if (cancelled) return
+                const message = error instanceof Error ? error.message : String(error)
+                log.warn("mpv-prism player registration failed:", message)
+                setRegisteredPlayer(null)
+                if (startupRetryCountRef.current < 2) {
+                    startupRetryCountRef.current += 1
+                    setPlayerGeneration(current => current + 1)
+                    return
+                }
+                setBuffering(false)
+                setState(draft => {
+                    draft.playbackError = message
+                    draft.loadingState = null
+                })
+            }
+        })()
+
+        return () => {
+            cancelled = true
+            setRegisteredPlayer(current => (current === createdPlayer ? null : current))
+        }
+    }, [createdPlayer, expectedPlayerId])
+
+    const player = registeredPlayer?.id === expectedPlayerId ? registeredPlayer : null
 
     // Setup playlist hooks
     useVideoCorePlaylistSetup(state as any)
@@ -257,6 +318,8 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     const [highlightOPEDChapters, setHighlightOPEDChapters] = useAtom(mc_highlightOPEDChapters)
     const [keybindings] = useAtom(mc_keybindingsAtom)
     const [shaderSettings, setShaderSettings] = useAtom(mc_shaderSettings)
+    const [soraLyricsSettings, setSoraLyricsSettings] = useAtom(mc_soraLyricsSettings)
+    const [fileLoadedTick, setFileLoadedTick] = React.useState(0)
     const [showStats, setShowStats] = useAtom(mc_showStats)
     const { toggleOpen: toggleInSight, setData: setInSightData } = useVideoCoreInSight()
     const inSightWasPlayingRef = React.useRef(false)
@@ -280,6 +343,8 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     const suppressEndRef = React.useRef(false)
     const completedRef = React.useRef(false)
     const endedRef = React.useRef(false)
+    const pendingRestoreGuardRef = React.useRef<MpvRestoreEofGuard | null>(null)
+    const recoveredRestoreForTokenRef = React.useRef(0)
     const metadataReadyRef = React.useRef(false)
     const canPlayRef = React.useRef(false)
     const currentTimeRef = React.useRef(0)
@@ -289,8 +354,6 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     const castWasPausedRef = React.useRef(true)
     const lastClickTimeRef = React.useRef(0)
     const miniPlayerEnteredAtRef = React.useRef(0)
-    const startupRetryCountRef = React.useRef(0)
-    const startupRetryPlaybackIdRef = React.useRef<string | null>(null)
     const terminatingRef = React.useRef(false)
     const closeTimerRef = React.useRef<number | null>(null)
     const resetMiniPlayerTimerRef = React.useRef<number | null>(null)
@@ -609,7 +672,21 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         return getSkipChapters(chapters, preferences.skipPatterns, { guardIntro: false })
     }, [chapterCues, skipData, preferences.skipPatterns])
     const audioTracks = React.useMemo(() => tracks.filter(track => mc_trackKind(track) === "audio"), [tracks])
-    const subtitleTracks = React.useMemo(() => tracks.filter(track => mc_trackKind(track) === "subtitle"), [tracks])
+    const subtitleTracks = React.useMemo(
+        () => tracks.filter(track => mc_trackKind(track) === "subtitle" && !isSoraLyricsTrack(track)),
+        [tracks],
+    )
+
+    const soraLyrics = useMpvCoreSoraLyrics({
+        player,
+        active: state.active,
+        playbackInfo: state.playbackInfo,
+        fileLoadedTick,
+        currentTime,
+        settings: soraLyricsSettings,
+        setSettings: setSoraLyricsSettings,
+        showMessage,
+    })
 
     const refreshAnime4KDirectory = React.useCallback(async (requestedDirectory?: string) => {
         if (!window.electron?.mpvCore) return null
@@ -694,7 +771,26 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         applyShaderSettings(player)
     }, [player, applyShaderSettings])
 
+    const saveMkv = useMkvCheckpoint()
+    React.useEffect(() => {
+        const info = state.playbackInfo
+        if (!isDroppedMkv(info)) return
+        const flush = () => {
+            if (infoRef.current === info && metadataReadyRef.current && !endedRef.current && !pendingRestoreGuardRef.current) {
+                saveMkv(info, currentTimeRef.current, durationRef.current)
+            }
+        }
+        const timer = window.setInterval(flush, 3000)
+        window.addEventListener("pagehide", flush)
+        return () => {
+            flush()
+            window.clearInterval(timer)
+            window.removeEventListener("pagehide", flush)
+        }
+    }, [state.playbackInfo, saveMkv])
+
     const sendEvent = React.useCallback((type: string, payload: unknown = {}) => {
+        if (isDroppedMkv(infoRef.current)) return
         sendMessage({
             type: WSEvents.MPVCORE,
             payload: { clientId, type, payload },
@@ -725,7 +821,11 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         if (terminatingRef.current) return
         terminatingRef.current = true
         const info = infoRef.current
+        if (!endedRef.current && metadataReadyRef.current && !pendingRestoreGuardRef.current) {
+            saveMkv(info, currentTimeRef.current, durationRef.current)
+        }
         sessionTokenRef.current += 1
+        pendingRestoreGuardRef.current = null
         suppressEndRef.current = true
         endedRef.current = true
         setTerminateConfirmOpen(false)
@@ -772,7 +872,7 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                 resetMiniPlayerTimerRef.current = null
             }, 550)
         }, 700)
-    }, [clientId, player, sendEvent, setBuffering, setCurrentTime, setDuration, setState, setTracks])
+    }, [clientId, player, sendEvent, saveMkv, setBuffering, setCurrentTime, setDuration, setState, setTracks])
 
     useWebsocketMessageListener<MpvCoreEnvelope>({
         type: WSEvents.MPVCORE,
@@ -895,6 +995,7 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         const info = state.playbackInfo
         if (!player || !info || !state.active) return
         const token = ++sessionTokenRef.current
+        pendingRestoreGuardRef.current = null
         completedRef.current = false
         endedRef.current = true
         if (startupRetryPlaybackIdRef.current !== info.id) {
@@ -917,14 +1018,14 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
 
         (async () => {
             try {
-                await player.awaitPresentationReady()
+                await withMpvStartupTimeout(player.awaitPresentationReady(), 15_000, "mpv-prism video presenter")
                 if (token !== sessionTokenRef.current) return
                 log.info("Presentation ready. Stopping current playback and loading new file...")
-                await player.stop().catch(() => undefined)
+                await withMpvStartupTimeout(player.stop(), 5_000, "mpv-prism stop").catch(() => undefined)
                 if (token !== sessionTokenRef.current) return
                 suppressEndRef.current = false
                 endedRef.current = false
-                await player.load(mc_resolveSource(info.playbackUri))
+                await withMpvStartupTimeout(player.load(mc_resolveSource(info.playbackUri)), 12_000, "mpv-prism load")
                 if (token !== sessionTokenRef.current) return
                 log.info("Video file loaded. Initializing player properties...")
                 sendEvent("playback-loaded", { id: info.id, clientId })
@@ -943,11 +1044,7 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
             catch (error) {
                 if (token !== sessionTokenRef.current) return
                 const message = error instanceof Error ? error.message : String(error)
-                const startupError = (
-                    message.includes("player is not registered for this renderer") ||
-                    message.includes("native player must be attached before playback commands") ||
-                    message.includes("video presenter did not attach before playback commands")
-                )
+                const startupError = isRecoverableMpvStartupError(message)
                 if (startupError && startupRetryCountRef.current < 2) {
                     startupRetryCountRef.current += 1
                     log.warn("Startup error encountered, attempting retry:", message, "Attempt:", startupRetryCountRef.current)
@@ -972,6 +1069,14 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     useMpvPrismEvent(player, "position", event => {
         const value = event.position ?? 0
         setCurrentTime(value)
+        if (pendingRestoreGuardRef.current && shouldClearMpvRestoreEofGuardOnPosition(
+            pendingRestoreGuardRef.current,
+            sessionTokenRef.current,
+            value,
+            pausedRef.current,
+        )) {
+            pendingRestoreGuardRef.current = null
+        }
         const chapter = skipChapters.find(chapter => value >= chapter.start && value < chapter.end)
         if (autoSkip && chapter) {
             setSkipChapter(null)
@@ -999,7 +1104,7 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         }
 
         const total = durationRef.current
-        if (!completedRef.current && total > 0 && value / total >= 0.8) {
+        if (!pendingRestoreGuardRef.current && !completedRef.current && total > 0 && value / total >= 0.8) {
             completedRef.current = true
             sendEvent("completed", { ...statusPayload(), currentTime: value })
         }
@@ -1008,6 +1113,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     useMpvPrismEvent(player, "paused", event => {
         setPaused(event.paused)
         if (!metadataReadyRef.current) return
+        if (event.paused && !endedRef.current && !pendingRestoreGuardRef.current) {
+            saveMkv(infoRef.current, currentTimeRef.current, durationRef.current)
+        }
         sendEvent(event.paused ? "paused" : "resumed", { ...statusPayload(), paused: event.paused })
     })
     useMpvPrismEvent(player, "speed", event => {
@@ -1065,8 +1173,40 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
     })
     const finishPlayback = (source: string) => {
         if (endedRef.current || suppressEndRef.current) return
+        if (shouldRecoverFromMpvRestoreEof(pendingRestoreGuardRef.current, sessionTokenRef.current)) {
+            const guard = pendingRestoreGuardRef.current
+            pendingRestoreGuardRef.current = null
+            recoveredRestoreForTokenRef.current = sessionTokenRef.current
+            log.warn("Saved resume position hit immediate EOF, resetting to start:", guard?.targetTime, "Source =", source)
+            endedRef.current = false
+            completedRef.current = false
+            currentTimeRef.current = 0
+            setCurrentTime(0)
+            if (player) {
+                const startPaused = !autoPlay || infoRef.current?.initialState?.paused === true
+                if (source === "end-file" && infoRef.current?.playbackUri) {
+                    player.load(mc_resolveSource(infoRef.current.playbackUri))
+                        .then(() => player.setPaused(startPaused))
+                        .catch(() => undefined)
+                } else {
+                    player.seek(0, "absolute+exact")
+                        .then(() => player.setPaused(startPaused))
+                        .catch(() => undefined)
+                }
+            }
+            if (metadataReadyRef.current && durationRef.current > 0) {
+                sendEvent("seeked", { ...statusPayload(), currentTime: 0, duration: durationRef.current })
+            }
+            showMessage("Saved position was past end of video — starting from beginning", "message", 2500)
+            return
+        }
         endedRef.current = true
         log.info("Playback reached EOF. Source =", source, "autoNext =", autoNext)
+        if (isDroppedMkv(infoRef.current)) {
+            saveMkv(infoRef.current, currentTimeRef.current, durationRef.current, true)
+            void terminate("end of local file")
+            return
+        }
         sendEvent("ended", { autoNext })
         if (autoNext && !isGlobalPlaylistActive && !infoRef.current?.isNakamaWatchParty) {
             playEpisode("next")
@@ -1106,14 +1246,17 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                     tracksCount: nextTracks?.length,
                     chaptersCount: chapters.length,
                 })
-                setDuration(Number(nextDuration) || 0)
+                const resolvedDuration = Number(nextDuration) || 0
+                durationRef.current = resolvedDuration
+                setDuration(resolvedDuration)
                 setCurrentTime(Number(nextPosition) || 0)
                 setNativeChapters(chapters)
                 const finalTracks = nextTracks
                 setTracks(finalTracks)
                 selectedTracksForPlaybackIdRef.current = null
                 await selectPreferredTracks(finalTracks)
-                const restoreTime = info.initialState?.currentTime
+                const restoreTime = recoveredRestoreForTokenRef.current === token ? undefined : info.initialState?.currentTime
+                pendingRestoreGuardRef.current = createMpvRestoreEofGuard(token, restoreTime)
                 log.info("Restoring playback state:", {
                     restoreTime,
                     volume,
@@ -1123,7 +1266,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                 await Promise.all([
                     typeof restoreTime === "number" && restoreTime > 0 ? player.seek(restoreTime, "absolute+exact").then(() => {
                         log.info("Restored playback time position:", restoreTime)
-                    }).catch(() => undefined) : Promise.resolve(),
+                    }).catch(() => {
+                        pendingRestoreGuardRef.current = null
+                    }) : Promise.resolve(),
                     player.setVolume(volume * 100).catch(() => undefined),
                     player.setMute(muted).catch(() => undefined),
                     player.setSpeed(speed).catch(() => undefined),
@@ -1134,17 +1279,23 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                         log.info("Shader settings applied successfully")
                     }).catch(() => undefined),
                 ])
+                const didRecoverRestore = recoveredRestoreForTokenRef.current === token
                 metadataReadyRef.current = true
+                startupRetryCountRef.current = 0
+                setFileLoadedTick(n => n + 1)
                 setState(draft => {
                     draft.loadingState = null
                 })
                 sendEvent("loaded-metadata", {
                     id: info.id,
                     clientId,
-                    currentTime: restoreTime ?? Number(nextPosition) ?? 0,
-                    duration: Number(nextDuration) || 0,
+                    currentTime: didRecoverRestore ? 0 : (restoreTime ?? Number(nextPosition) ?? 0),
+                    duration: resolvedDuration,
                     paused: player.paused,
                 })
+                if (didRecoverRestore && resolvedDuration > 0) {
+                    sendEvent("seeked", { ...statusPayload(), currentTime: 0, duration: resolvedDuration })
+                }
             })()
         }
         if (event.state === "playback-restart") {
@@ -1169,6 +1320,10 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         }
         if (event.error) {
             setBuffering(false)
+            if (isDroppedMkv(infoRef.current)) setState(draft => {
+                draft.loadingState = null
+                draft.playbackError = "Could not open this MKV. Check that the file is still available."
+            })
             sendEvent("player-error", { error: event.error })
             return
         }
@@ -1250,12 +1405,35 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                 event.defaultPrevented ||
                 preferencesOpen ||
                 isEditableKeyboardTarget(event.target) ||
-                isEditableKeyboardTarget(document.activeElement) ||
-                event.ctrlKey ||
-                event.altKey ||
-                event.metaKey
+                isEditableKeyboardTarget(document.activeElement)
             ) return
             if (!player) return
+
+            // SoraLyrics global hotkeys (Ctrl+Alt+K/L/R/J)
+            if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey) {
+                if (event.code === "KeyK") {
+                    event.preventDefault()
+                    soraLyrics.cycleDisplayMode()
+                    return
+                }
+                if (event.code === "KeyL") {
+                    event.preventDefault()
+                    soraLyrics.showStatusMessage()
+                    return
+                }
+                if (event.code === "KeyR") {
+                    event.preventDefault()
+                    soraLyrics.retry()
+                    return
+                }
+                if (event.code === "KeyJ") {
+                    event.preventDefault()
+                    void soraLyrics.openReport()
+                    return
+                }
+            }
+
+            if (event.ctrlKey || event.altKey || event.metaKey) return
 
             // Shift + volume keys, adjust volume boost
             if (event.shiftKey) {
@@ -1448,6 +1626,7 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
         setVolume,
         setVolumeBoost,
         showMessage,
+        soraLyrics,
         toggleInSight,
     ])
 
@@ -1898,6 +2077,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                                         isMobile={false}
                                         isMiniPlayer={state.miniPlayer}
                                     />
+                                    {!state.miniPlayer && isDroppedMkv(state.playbackInfo) && (
+                                        <MkvControls path={state.playbackInfo?.streamPath} time={currentTime} />
+                                    )}
                                     {hasPreviousEpisode && (
                                         <MediaCorePreviousButton
                                             onClick={() => playEpisode("previous")}
@@ -1980,6 +2162,9 @@ function MpvCorePlayerContent(props: MpvCorePlayerContentProps) {
                                                 setMpvSettings={setMpvSettings}
                                                 shaderSettings={shaderSettings}
                                                 setShaderSettings={setShaderSettings}
+                                                soraLyricsSettings={soraLyricsSettings}
+                                                setSoraLyricsSettings={setSoraLyricsSettings}
+                                                soraLyrics={soraLyrics}
                                                 anime4kDirectory={anime4kDirectory}
                                                 anime4kError={anime4kError}
                                                 onRefreshAnime4K={() => refreshAnime4KDirectory(shaderSettings.directory || undefined)}

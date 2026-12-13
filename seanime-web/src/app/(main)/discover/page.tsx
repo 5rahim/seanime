@@ -1,6 +1,9 @@
+import type { AL_StudioSearch_Page_Studios } from "@/api/generated/types"
 import { PluginWebviewSlot } from "@/app/(main)/_features/plugin/webview/plugin-webviews"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
 import { DiscoverPageHeader } from "@/app/(main)/discover/_components/discover-page-header"
+import { DiscoverTitleSearch } from "@/app/(main)/discover/_components/discover-title-search"
 import { DiscoverDonghua } from "@/app/(main)/discover/_containers/discover-donghua"
 import { DiscoverStudios } from "@/app/(main)/discover/_containers/discover-studios"
 import { DiscoverAiringSchedule } from "@/app/(main)/discover/_containers/discover-airing-schedule"
@@ -10,7 +13,7 @@ import { DiscoverTrending } from "@/app/(main)/discover/_containers/discover-tre
 import { DiscoverTrendingCountry } from "@/app/(main)/discover/_containers/discover-trending-country"
 import { DiscoverTrendingMovies } from "@/app/(main)/discover/_containers/discover-trending-movies"
 import { DiscoverUpcoming } from "@/app/(main)/discover/_containers/discover-upcoming"
-import { __discord_pageTypeAtom, discoverOriginAtom } from "@/app/(main)/discover/_lib/discover.atoms"
+import { __discord_pageTypeAtom, discoverOriginAtom, lastDiscoverTabAtom } from "@/app/(main)/discover/_lib/discover.atoms"
 import { DISCOVER_ORIGINS, DiscoverOrigin, DiscoverOriginContext } from "@/app/(main)/discover/_lib/discover-origin"
 import { RecentReleases } from "@/app/(main)/schedule/_containers/recent-releases"
 import { PageWrapper } from "@/components/shared/page-wrapper"
@@ -19,21 +22,29 @@ import { Select } from "@/components/ui/select"
 import { cn } from "@/components/ui/core/styling"
 import { Route } from "@/routes/_main/discover"
 import { useAtom, useSetAtom } from "jotai/react"
-import { AnimatePresence, motion } from "motion/react"
+import { motion } from "motion/react"
 import React from "react"
 
 
 export default function Page() {
 
     const serverStatus = useServerStatus()
+    const notInterested = useNotInterestedState()
     const setPageType = useSetAtom(__discord_pageTypeAtom)
+    const setLastDiscoverTab = useSetAtom(lastDiscoverTabAtom)
     const { type: searchType = "anime" } = Route.useSearch()
     const [origin, setOrigin] = useAtom(discoverOriginAtom)
+    const [studio, setStudio] = React.useState<AL_StudioSearch_Page_Studios>()
     const isCatalog = searchType === "donghua" || searchType === "studios"
 
     React.useEffect(() => {
         setPageType(isCatalog ? "anime" : searchType)
-    }, [isCatalog, searchType, setPageType])
+        setLastDiscoverTab(searchType)
+    }, [isCatalog, searchType, setPageType, setLastDiscoverTab])
+
+    React.useEffect(() => {
+        if (searchType !== "studios") setStudio(undefined)
+    }, [searchType])
 
     return (
         <DiscoverOriginContext.Provider value={searchType === "anime" ? origin : undefined}>
@@ -41,9 +52,10 @@ export default function Page() {
             <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                transition={{ duration: 0.5, delay: 0.6 }}
+                transition={{ duration: 0.12, delay: 0 }}
                 className="p-4 sm:p-8 space-y-10 pb-10 relative z-[4]"
                 data-discover-page-container
+                data-ni-native-managed={notInterested.active ? "true" : undefined}
             >
 
                 <div
@@ -58,7 +70,17 @@ export default function Page() {
                             items={[
                                 { name: "Anime", isCurrent: searchType === "anime", href: "/discover?type=anime" },
                                 { name: "Donghua", isCurrent: searchType === "donghua", href: "/discover?type=donghua" },
-                                { name: "Studios", isCurrent: searchType === "studios", href: "/discover?type=studios" },
+                                {
+                                    name: "Studios",
+                                    isCurrent: searchType === "studios",
+                                    href: "/discover?type=studios",
+                                    onLinkClick: event => {
+                                        if (searchType !== "studios" || !studio || event.button !== 0 ||
+                                            event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                                        event.preventDefault()
+                                        setStudio(undefined)
+                                    },
+                                },
                                 { name: "Schedule", isCurrent: searchType === "schedule", href: "/discover?type=schedule" },
                                 ...(serverStatus?.settings?.library?.enableManga ? [{
                                     name: "Manga",
@@ -96,27 +118,28 @@ export default function Page() {
 
                 <PluginWebviewSlot slot="after-discover-screen-header" />
 
-                <AnimatePresence mode="wait" initial={false}>
-                    {searchType === "anime" && <PageWrapper
-                        key="anime"
-                        className="relative 2xl:order-first pb-10 pt-4 space-y-8"
-                        {...{
-                            initial: { opacity: 0, y: 60 },
-                            animate: { opacity: 1, y: 0 },
-                            exit: { opacity: 0, scale: 0.99 },
-                            transition: {
-                                duration: 0.35,
-                            },
-                        }}
-                        data-discover-page-anime-container
-                    >
-                        <Select
-                            label="Origin"
-                            options={[...DISCOVER_ORIGINS]}
-                            value={origin}
-                            onValueChange={value => setOrigin(value as DiscoverOrigin)}
-                            className="w-full sm:max-w-56"
-                        />
+                {searchType === "anime" && <PageWrapper
+                    key="anime"
+                    className="relative 2xl:order-first pb-10 pt-4 space-y-8"
+                    {...{
+                        initial: { opacity: 0, y: 12 },
+                        animate: { opacity: 1, y: 0 },
+                        transition: {
+                            duration: 0.12,
+                        },
+                    }}
+                    data-discover-page-anime-container
+                >
+                        <div className="flex flex-col sm:flex-row sm:items-end gap-3 z-[20] relative">
+                            <DiscoverTitleSearch autoFocus className="w-full sm:max-w-md" />
+                            <Select
+                                label="Origin"
+                                options={[...DISCOVER_ORIGINS]}
+                                value={origin}
+                                onValueChange={value => setOrigin(value as DiscoverOrigin)}
+                                className="w-full sm:max-w-56"
+                            />
+                        </div>
                         <div className="space-y-2 z-[5] relative" data-discover-page-anime-trending-container>
                             <h2>Trending Right Now</h2>
                             <DiscoverTrending />
@@ -148,18 +171,17 @@ export default function Page() {
                         <DiscoverDonghua />
                     </PageWrapper>}
                     {searchType === "studios" && <PageWrapper key="studios" className="space-y-6 pb-10">
-                        <DiscoverStudios />
+                        <DiscoverStudios studio={studio} onSelectStudio={setStudio} />
                     </PageWrapper>}
                     {searchType === "schedule" && <PageWrapper
                         key="schedule"
                         className="relative 2xl:order-first pb-10 pt-4"
                         data-discover-page-schedule-container
                         {...{
-                            initial: { opacity: 0, y: 60 },
+                            initial: { opacity: 0, y: 12 },
                             animate: { opacity: 1, y: 0 },
-                            exit: { opacity: 0, scale: 0.99 },
                             transition: {
-                                duration: 0.35,
+                                duration: 0.12,
                             },
                         }}
                     >
@@ -170,11 +192,10 @@ export default function Page() {
                         className="relative 2xl:order-first pb-10 pt-4"
                         data-discover-page-manga-container
                         {...{
-                            initial: { opacity: 0, y: 60 },
+                            initial: { opacity: 0, y: 12 },
                             animate: { opacity: 1, y: 0 },
-                            exit: { opacity: 0, scale: 0.99 },
                             transition: {
-                                duration: 0.35,
+                                duration: 0.12,
                             },
                         }}
                     >
@@ -198,7 +219,6 @@ export default function Page() {
                         {/*    <DiscoverMangaSearchBar />*/}
                         {/*</div>*/}
                     </PageWrapper>}
-                </AnimatePresence>
 
             </motion.div>
         </DiscoverOriginContext.Provider>

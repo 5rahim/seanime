@@ -1,6 +1,8 @@
 import { useAnilistListRecentAiringAnime } from "@/api/hooks/anilist.hooks"
 import { SeaContextMenu } from "@/app/(main)/_features/context-menu/sea-context-menu"
 import { useMediaPreviewModal } from "@/app/(main)/_features/media/_containers/media-preview-modal"
+import { isNotInterestedHidden } from "@/app/(main)/_features/not-interested/not-interested"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { SeaImage } from "@/components/shared/sea-image"
 import { SeaLink } from "@/components/shared/sea-link"
 import { ContextMenuGroup, ContextMenuItem, ContextMenuLabel, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -15,34 +17,47 @@ import { LuDock, LuEye } from "react-icons/lu"
 
 
 export function DiscoverAiringSchedule() {
+    const { airingAtLesser, airingAtGreater } = React.useMemo(() => {
+        const bucket = Math.floor(Date.now() / (5 * 60 * 1000)) * 5 * 60 * 1000
+        const now = new Date(bucket)
+        return {
+            airingAtLesser: Math.floor(addDays(now, 14).getTime() / 1000),
+            airingAtGreater: Math.floor(subDays(now, 2).getTime() / 1000),
+        }
+    }, [])
+
     const { data, isLoading } = useAnilistListRecentAiringAnime({
         page: 1,
         perPage: 50,
-        airingAt_lesser: Math.floor(addDays(new Date(), 14).getTime() / 1000),
-        airingAt_greater: Math.floor(subDays(new Date(), 2).getTime() / 1000),
+        airingAt_lesser: airingAtLesser,
+        airingAt_greater: airingAtGreater,
         notYetAired: true,
         sort: ["TIME"],
     })
     const { data: data2, isLoading: isLoading2 } = useAnilistListRecentAiringAnime({
         page: 2,
         perPage: 50,
-        airingAt_lesser: Math.floor(addDays(new Date(), 14).getTime() / 1000),
-        airingAt_greater: Math.floor(subDays(new Date(), 2).getTime() / 1000),
+        airingAt_lesser: airingAtLesser,
+        airingAt_greater: airingAtGreater,
         notYetAired: true,
         sort: ["TIME"],
     })
 
+    const notInterested = useNotInterestedState()
+
     const media = React.useMemo(() => [...(data?.Page?.airingSchedules?.filter(item => item?.media?.isAdult === false
         && item?.media?.type === "ANIME"
         && item?.media?.countryOfOrigin === "JP"
-        && item?.media?.format !== "TV_SHORT",
+        && item?.media?.format !== "TV_SHORT"
+        && !isNotInterestedHidden(notInterested, item?.media?.id),
     ).filter(Boolean) || []),
         ...(data2?.Page?.airingSchedules?.filter(item => item?.media?.isAdult === false
             && item?.media?.type === "ANIME"
             && item?.media?.countryOfOrigin === "JP"
-            && item?.media?.format !== "TV_SHORT",
+            && item?.media?.format !== "TV_SHORT"
+            && !isNotInterestedHidden(notInterested, item?.media?.id),
         ).filter(Boolean) || []),
-    ], [isLoading, isLoading2])
+    ], [isLoading, isLoading2, data, data2, notInterested])
 
     const router = useRouter()
     const { setPreviewModalMediaId } = useMediaPreviewModal()
@@ -61,7 +76,6 @@ export function DiscoverAiringSchedule() {
 
         while (day <= endDate) {
             const upcomingMedia = media.filter((item) => !!item?.airingAt && isSameDay(new Date(item.airingAt * 1000), day)).map((item) => {
-                if (item.media?.id === 162804) console.log(item.airingAt)
                 return {
                     id: item.id + item?.episode!,
                     name: item.media?.title?.userPreferred,
@@ -140,7 +154,6 @@ export function DiscoverAiringSchedule() {
                                                                     alt="banner"
                                                                     fill
                                                                     quality={80}
-                                                                    priority
                                                                     sizes="20rem"
                                                                     className="object-cover object-center"
                                                                 />

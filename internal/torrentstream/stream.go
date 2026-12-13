@@ -111,7 +111,7 @@ func (r *Repository) dropStalePlaybackTorrent(stream *playbackTorrent) {
 	}
 
 	stream.Torrent.Drop()
-	r.client.removeTorrentFiles(infoHash)
+	r.client.pruneEpisodeCache()
 }
 
 // StartStream is called by the client to start streaming a torrent
@@ -225,18 +225,38 @@ func (r *Repository) StartStream(ctx context.Context, opts *StartStreamOptions) 
 	//
 	// Find the best torrent / Select the torrent (only if not using prepared stream)
 	//
+	selectedBatchFiles := opts.BatchEpisodeFiles
 	if !usedPreparedStream {
 		if opts.AutoSelect {
-			torrentToStream, err = r.findBestTorrent(ctx, media, aniDbEpisode, episodeNumber)
-			if err != nil {
-				if r.isStaleStartError(err, requestId) {
-					return nil
+			// Reuse saved batch history for this series first when available (e.g. Netflix batch releases),
+			// falling back to a full provider search if this episode isn't present in the saved batch.
+			if history := r.GetBatchHistory(opts.MediaId); history != nil && history.Torrent != nil && history.Torrent.IsBatch {
+				if batchStream, updatedFiles, batchErr := r.findBestTorrentFromBatchHistory(ctx, history, media, aniDbEpisode, episodeNumber); batchErr == nil && batchStream != nil {
+					torrentToStream = batchStream
+					if updatedFiles != nil {
+						selectedBatchFiles = updatedFiles
+					}
+					r.logger.Info().Str("torrent", history.Torrent.Name).Int("episode", episodeNumber).Msg("torrentstream: Auto-selected episode from saved batch history")
+				} else if batchErr != nil {
+					if r.isStaleStartError(batchErr, requestId) {
+						return nil
+					}
+					r.logger.Warn().Err(batchErr).Str("torrent", history.Torrent.Name).Msg("torrentstream: Saved batch history could not resolve episode, falling back to auto-select search")
 				}
-				if opts.PlaybackType == PlaybackTypeNativePlayer {
-					r.directStreamManager.AbortOpen(opts.ClientId, err)
+			}
+
+			if torrentToStream == nil {
+				torrentToStream, err = r.findBestTorrent(ctx, media, aniDbEpisode, episodeNumber)
+				if err != nil {
+					if r.isStaleStartError(err, requestId) {
+						return nil
+					}
+					if opts.PlaybackType == PlaybackTypeNativePlayer {
+						r.directStreamManager.AbortOpen(opts.ClientId, err)
+					}
+					r.sendStateEvent(eventLoadingFailed)
+					return err
 				}
-				r.sendStateEvent(eventLoadingFailed)
-				return err
 			}
 		} else {
 			if opts.Torrent == nil {
@@ -294,13 +314,26 @@ func (r *Repository) StartStream(ctx context.Context, opts *StartStreamOptions) 
 	r.client.ResetBaselines()
 	r.resetPreloadFlag()
 	r.client.cleanupActiveTorrentFiles()
+	r.client.recordCachedEpisode(torrentToStream.Torrent, torrentToStream.File)
+	r.client.dropExcessTorrents()
 
 	r.sendStateEvent(eventLoading, TLSStateSendingStreamToMediaPlayer)
 
 	go func() {
-		// Add the torrent to the history if it is a batch & manually selected
-		if len(r.client.currentTorrent.MustGet().Files()) > 1 && opts.Torrent != nil && opts.Torrent.IsBatch {
-			r.AddBatchHistory(opts.MediaId, opts.Torrent, opts.BatchEpisodeFiles) // ran in goroutine
+		// Save multi-video batch torrents to history (from either manual selection or auto-select),
+		// auto-marking IsBatch=true when the torrent actually contains multiple video files.
+		activeTorrent := r.client.currentTorrent.MustGet()
+		files := activeTorrent.Files()
+		if len(files) > 1 {
+			historyTorrent := opts.Torrent
+			if historyTorrent == nil && torrentToStream != nil && torrentToStream.OriginalTorrent != nil {
+				historyTorrent = torrentToStream.OriginalTorrent
+			}
+			if historyTorrent != nil && (historyTorrent.IsBatch || countPlayableVideoFiles(files) > 1) {
+				cp := *historyTorrent
+				cp.IsBatch = true
+				r.AddBatchHistory(opts.MediaId, &cp, selectedBatchFiles) // ran in goroutine
+			}
 		}
 	}()
 
@@ -548,10 +581,8 @@ func (r *Repository) StopStream(fromNativePlayer ...bool) error {
 		}
 
 		if shouldDrop {
-			r.client.repository.logger.Debug().Msg("torrentstream: Dropping torrent, completion is less than 70%")
-			infoHash := currentTorrent.InfoHash()
+			r.client.repository.logger.Debug().Msg("torrentstream: Dropping torrent from client (keeping episode in disk cache), completion is less than 70%")
 			currentTorrent.Drop()
-			r.client.removeTorrentFiles(infoHash)
 		}
 		r.client.repository.logger.Debug().Msg("torrentstream: Resetting current torrent and status")
 	}
@@ -561,6 +592,8 @@ func (r *Repository) StopStream(fromNativePlayer ...bool) error {
 	r.client.repository.sendStateEvent(eventTorrentStopped, nil) // Send torrent stopped event
 	r.client.repository.mediaPlayerRepository.Stop()             // Stop the media player gracefully if it's running
 	r.client.mu.Unlock()
+
+	r.client.pruneEpisodeCache()
 
 	if !fromNative {
 		go func() {
@@ -584,15 +617,14 @@ func (r *Repository) DropTorrent() error {
 
 	r.logger.Info().Msg("torrentstream: Dropping last torrent")
 
-	if r.client.torrentClient.IsAbsent() {
-		return nil
+	if r.client.torrentClient.IsPresent() {
+		for _, t := range r.client.torrentClient.MustGet().Torrents() {
+			infoHash := t.InfoHash()
+			t.Drop()
+			r.client.removeTorrentFiles(infoHash)
+		}
 	}
-
-	for _, t := range r.client.torrentClient.MustGet().Torrents() {
-		infoHash := t.InfoHash()
-		t.Drop()
-		r.client.removeTorrentFiles(infoHash)
-	}
+	r.client.clearEpisodeCache()
 
 	r.mediaPlayerRepository.Stop()
 
@@ -729,10 +761,19 @@ func (r *Repository) PreloadStream(ctx context.Context, opts *StartStreamOptions
 	// Find best torrent
 	var torrentToStream *playbackTorrent
 	if opts.AutoSelect {
-		torrentToStream, err = r.findBestTorrent(ctx, media, opts.AniDBEpisode, opts.EpisodeNumber)
-		if err != nil {
-			r.logger.Error().Err(err).Msg("torrentstream: Failed to find torrent for preloading")
-			return err
+		if history := r.GetBatchHistory(opts.MediaId); history != nil && history.Torrent != nil && history.Torrent.IsBatch {
+			if batchStream, _, batchErr := r.findBestTorrentFromBatchHistory(ctx, history, media, opts.AniDBEpisode, opts.EpisodeNumber); batchErr == nil && batchStream != nil {
+				torrentToStream = batchStream
+			} else if batchErr != nil {
+				r.logger.Debug().Err(batchErr).Msg("torrentstream: Saved batch history could not preload episode, falling back to auto-select")
+			}
+		}
+		if torrentToStream == nil {
+			torrentToStream, err = r.findBestTorrent(ctx, media, opts.AniDBEpisode, opts.EpisodeNumber)
+			if err != nil {
+				r.logger.Error().Err(err).Msg("torrentstream: Failed to find torrent for preloading")
+				return err
+			}
 		}
 	} else {
 		if opts.Torrent == nil {
@@ -793,11 +834,10 @@ func (r *Repository) cancelPreparedStream() {
 		// Drop the prepared torrent if it's not the current one
 		if r.client.currentTorrent.IsAbsent() ||
 			r.client.currentTorrent.MustGet().InfoHash() != prepared.Torrent.InfoHash() {
-			infoHash := prepared.Torrent.InfoHash()
 			prepared.Torrent.Drop()
-			r.client.removeTorrentFiles(infoHash)
 		}
 		r.preloadedStream = mo.None[*preloadedStream]()
+		r.client.pruneEpisodeCache()
 	}
 }
 

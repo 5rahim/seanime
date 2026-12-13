@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"seanime/internal/database/models"
+	"seanime/internal/events"
 	"seanime/internal/extension"
 	gojautil "seanime/internal/util/goja"
 	"seanime/internal/util/result"
@@ -533,6 +534,7 @@ func (s *Storage) Delete(key string) error {
 		}
 		// Notify subscribers that the key was deleted
 		s.notifyKeyAndParents(key, nil, data)
+		s.broadcastNotInterestedIfRelevant(data)
 	}
 
 	return nil
@@ -558,7 +560,11 @@ func (s *Storage) Drop() error {
 		return err
 	}
 
-	return db.Where("plugin_id = ?", s.ext.ID).Delete(&models.PluginData{}).Error
+	if err := db.Where("plugin_id = ?", s.ext.ID).Delete(&models.PluginData{}).Error; err != nil {
+		return err
+	}
+	s.broadcastNotInterestedIfRelevant(nil)
+	return nil
 }
 
 func (s *Storage) Clear() error {
@@ -593,6 +599,7 @@ func (s *Storage) Clear() error {
 	for _, key := range keys {
 		s.notifyKeyAndParents(key, nil, cleanData)
 	}
+	s.broadcastNotInterestedIfRelevant(cleanData)
 
 	return nil
 }
@@ -700,6 +707,22 @@ func (s *Storage) Set(key string, value interface{}) error {
 
 	// Notify subscribers
 	s.notifyKeyAndParents(key, value, data)
+	s.broadcastNotInterestedIfRelevant(data)
 
 	return nil
+}
+
+func (s *Storage) broadcastNotInterestedIfRelevant(data map[string]interface{}) {
+	if s.ext == nil || s.ext.ID != NotInterestedPluginID {
+		return
+	}
+	wsEventManager, ok := s.ctx.wsEventManager.Get()
+	if !ok {
+		return
+	}
+	var raw interface{}
+	if data != nil {
+		raw = data[NotInterestedStorageKey]
+	}
+	wsEventManager.SendEvent(events.NotInterestedStateUpdated, ParseNotInterestedValue(raw, true))
 }

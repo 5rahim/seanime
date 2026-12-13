@@ -416,6 +416,28 @@ export type AL_BaseAnime = {
     startDate?: AL_BaseAnime_StartDate
     endDate?: AL_BaseAnime_EndDate
     nextAiringEpisode?: AL_BaseAnime_NextAiringEpisode
+    relations?: AL_BaseAnime_Relations
+}
+
+export type AL_BaseAnime_Relations_Edges_Node = {
+    id: number
+    type?: AL_MediaType
+    format?: AL_MediaFormat
+    startDate?: AL_BaseAnime_StartDate
+}
+
+export type AL_BaseAnime_Relations_Edges = {
+    relationType?: AL_MediaRelation
+    node?: AL_BaseAnime_Relations_Edges_Node
+}
+
+export type AL_BaseAnime_Relations = {
+    edges?: Array<AL_BaseAnime_Relations_Edges>
+}
+
+export type AL_WatchedFranchiseRelations = {
+    watchedIds?: Array<number>
+    watchedRelatedIds?: Array<number>
 }
 
 /**

@@ -2,7 +2,7 @@ import { getServerBaseUrl } from "@/api/client/server-url"
 import type { MpvCore_ServerEvent, Player_PlaybackInfo, Player_SkipData } from "@/api/generated/types"
 import { useWebsocketMessageListener } from "@/app/(main)/_hooks/handle-websockets"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
-import { isTrackLanguageMatch } from "@/lib/helpers/language"
+import { detectTrackLanguage, isTrackLanguageMatch, selectBestSubtitleTrack } from "@/lib/helpers/language"
 import { WSEvents } from "@/lib/server/ws-events"
 import { __isElectronDesktop__ } from "@/types/constants"
 import type { MpvPrismTrack, MpvPrismTrackKind } from "@mpv-prism/core"
@@ -303,23 +303,46 @@ export function mc_selectPreferredTrack(
 ) {
     const preferred = preferredValue.split(",").map(value => value.trim().toLowerCase()).filter(Boolean)
     const blacklist = blacklistValue.split(",").map(value => value.trim().toLowerCase()).filter(Boolean)
-    const candidates = tracks.filter(track => mc_trackKind(track) === kind)
+    const candidates = tracks.filter(track => (
+        mc_trackKind(track) === kind &&
+        !(kind === "subtitle" && typeof track.title === "string" && (
+            track.title.startsWith("Lyric-MPVmerger ") || track.title.startsWith("SoraLyrics ")
+        ))
+    ))
+
+    const nonBlacklisted = candidates.filter(track => {
+        if (!blacklist.length) return true
+        const title = String(track.title ?? "").toLowerCase()
+        return !blacklist.some(value => title.includes(value))
+    })
 
     for (const pref of preferred) {
         if (pref === "none") {
             return kind === "subtitle" ? ({ id: "no" } as any) : undefined
         }
 
-        const match = candidates.find(track => {
-            const title = String(track.title ?? "").toLowerCase()
-            if (blacklist.some(value => title.includes(value))) return false
-
-            return isTrackLanguageMatch({
+        const matches = nonBlacklisted.filter(track => (
+            isTrackLanguageMatch({
                 language: track.lang,
                 label: track.title,
             }, pref)
+        ))
+        if (matches.length) {
+            return kind === "subtitle" ? selectBestSubtitleTrack(matches) : matches[0]
+        }
+    }
+
+    // If subtitle tracks have no language metadata (e.g. untagged "und" tracks),
+    // still pick full dialogue over forced / signs & songs tracks.
+    if (kind === "subtitle" && nonBlacklisted.length > 0) {
+        const allUntagged = nonBlacklisted.every(track => {
+            const lang = String(track.lang ?? "").trim().toLowerCase()
+            if (lang && lang !== "und" && lang !== "unknown") return false
+            return detectTrackLanguage({ language: track.lang, label: track.title }) === null
         })
-        if (match) return match
+        if (allUntagged) {
+            return selectBestSubtitleTrack(nonBlacklisted)
+        }
     }
 
     return undefined
@@ -517,6 +540,18 @@ export function mc_parseCustomMpvConfig(config: string): { parsed: Record<string
 
     return { parsed, ignored }
 }
+
+export {
+    awaitMpvPlayerRegistration,
+    createMpvRestoreEofGuard,
+    isRecoverableMpvStartupError,
+    MPV_RESTORE_EOF_GUARD_WINDOW_MS,
+    MPV_RESTORE_PLAYBACK_ADVANCE_SECONDS,
+    type MpvRestoreEofGuard,
+    shouldClearMpvRestoreEofGuardOnPosition,
+    shouldRecoverFromMpvRestoreEof,
+    withMpvStartupTimeout,
+} from "./mpv-core-startup"
 
 export function MpvCore() {
     const [state, setState] = useAtom(mpvCore_stateAtom)

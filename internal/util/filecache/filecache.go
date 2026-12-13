@@ -76,6 +76,11 @@ func NewCacher(dir string) (*Cacher, error) {
 	}, nil
 }
 
+// GetDir returns the root directory of the file cache.
+func (c *Cacher) GetDir() string {
+	return c.dir
+}
+
 // Close closes all the cache stores.
 func (c *Cacher) Close() error {
 	c.mu.Lock()

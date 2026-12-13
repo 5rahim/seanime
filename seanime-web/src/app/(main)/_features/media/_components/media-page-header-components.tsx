@@ -23,9 +23,41 @@ import React from "react"
 import { BiSolidStar, BiStar } from "react-icons/bi"
 import { LuCalendar } from "react-icons/lu"
 import { RiSignalTowerFill } from "react-icons/ri"
-import { useWindowScroll, useWindowSize } from "react-use"
 
 const MotionImage = motion.create(SeaImage)
+
+function useScrollThresholds() {
+    const [thresholds, setThresholds] = React.useState({ past100: false, past300: false })
+
+    React.useEffect(() => {
+        if (typeof window === "undefined") return
+        let rafId: number | undefined
+
+        const update = () => {
+            rafId = undefined
+            const y = window.scrollY || window.pageYOffset || 0
+            const past100 = y > 100
+            const past300 = y > 300
+            setThresholds(prev => (prev.past100 === past100 && prev.past300 === past300)
+                ? prev
+                : { past100, past300 })
+        }
+
+        const onScroll = () => {
+            if (rafId !== undefined) return
+            rafId = window.requestAnimationFrame(update)
+        }
+
+        update()
+        window.addEventListener("scroll", onScroll, { passive: true })
+        return () => {
+            window.removeEventListener("scroll", onScroll)
+            if (rafId !== undefined) window.cancelAnimationFrame(rafId)
+        }
+    }, [])
+
+    return thresholds
+}
 
 type MediaPageHeaderProps = {
     children?: React.ReactNode
@@ -43,7 +75,7 @@ export function MediaPageHeader(props: MediaPageHeaderProps) {
     } = props
 
     const ts = useThemeSettings()
-    const { y } = useWindowScroll()
+    const { past100, past300 } = useScrollThresholds()
     const { isMobile } = useIsMobile()
 
     const bannerImage = backgroundImage || coverImage
@@ -58,7 +90,7 @@ export function MediaPageHeader(props: MediaPageHeaderProps) {
         ts.mediaPageBannerType === ThemeMediaPageBannerType.Dim
 
     const shouldShowBlurredBackground = ts.enableMediaPageBlurredBackground && (
-        y > 100
+        past100
         || (shouldHideBanner && !ts.libraryScreenCustomBackgroundImage)
     )
 
@@ -80,7 +112,7 @@ export function MediaPageHeader(props: MediaPageHeaderProps) {
             {(ts.enableMediaPageBlurredBackground) && <div
                 data-media-page-header-blurred-background
                 className={cn(
-                    "fixed opacity-0 transition-opacity duration-300 top-0 left-0 w-full h-full z-[4] bg-[--background] rounded-xl",
+                    "fixed pointer-events-none opacity-0 transition-opacity duration-300 top-0 left-0 w-full h-full z-[4] bg-[--background] rounded-xl",
                     shouldShowBlurredBackground && "opacity-100",
                 )}
             >
@@ -99,7 +131,10 @@ export function MediaPageHeader(props: MediaPageHeaderProps) {
 
                 <div
                     data-media-page-header-blurred-background-blur
-                    className="absolute top-0 w-full h-full backdrop-blur-2xl z-[2]"
+                    className={cn(
+                        "absolute top-0 w-full h-full z-[2]",
+                        shouldShowBlurredBackground && "backdrop-blur-2xl",
+                    )}
                 ></div>
             </div>}
 
@@ -111,9 +146,9 @@ export function MediaPageHeader(props: MediaPageHeaderProps) {
                     "w-full scroll-locked-offset flex-none object-cover object-center z-[3] bg-[--background] h-[20rem]",
                     ts.mediaPageBannerSize === ThemeMediaPageBannerSize.Small ? "lg:h-[26rem]" : "h-[20rem] lg:h-[30rem] 2xl:h-[30rem]",
                     ts.libraryScreenCustomBackgroundImage ? "absolute -top-[5rem]" : "fixed transition-opacity top-0 duration-300",
-                    !ts.libraryScreenCustomBackgroundImage && y > 100 && (ts.enableMediaPageBlurredBackground ? "opacity-0" : shouldDimBanner
+                    !ts.libraryScreenCustomBackgroundImage && past100 && (ts.enableMediaPageBlurredBackground ? "opacity-0" : shouldDimBanner
                         ? "opacity-15"
-                        : (y > 300 ? "opacity-5" : "opacity-15")),
+                        : (past300 ? "opacity-5" : "opacity-15")),
                     !ts.disableSidebarTransparency && TRANSPARENT_SIDEBAR_BANNER_IMG_STYLE,
                     shouldHideBanner && "bg-transparent",
                 )}
@@ -231,25 +266,15 @@ export function MediaPageHeaderDetailsContainer(props: MediaPageHeaderDetailsCon
     } = props
 
     const ts = useThemeSettings()
-    const { y } = useWindowScroll()
-    const { width } = useWindowSize()
 
     return (
         <>
-            <motion.div
-                initial={{ opacity: 1, y: 0 }}
-                animate={{
-                    opacity: (width >= 1024 && y > 400) ? Math.max(1 - y * 0.006, 0.1) : 1,
-                    y: (width >= 1024 && y > 200) ? Math.max(y * -0.05, -40) : 0,
-                }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className="relative z-[4]"
-            >
+            <div className="relative z-[4]">
                 <motion.div
                     initial={{ opacity: 0, x: 0 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 0 }}
-                    transition={{ duration: 0.18, ease: "easeOut" }}
+                    transition={{ duration: 0.12, ease: "easeOut" }}
                     className="relative z-[4]"
                     data-media-page-header-details-container
                 >
@@ -263,28 +288,18 @@ export function MediaPageHeaderDetailsContainer(props: MediaPageHeaderDetailsCon
                                 : "lg:max-w-[100%] xl:max-w-[80%] 2xl:max-w-[65rem] 5xl:max-w-[80rem]",
                         )}
                     >
-                        <motion.div
-                            {...{
-                                initial: { opacity: 0 },
-                                animate: { opacity: 1 },
-                                exit: { opacity: 0 },
-                                transition: {
-                                    type: "spring",
-                                    damping: 26,
-                                    stiffness: 220,
-                                },
-                            }}
+                        <div
                             className="space-y-4"
                             data-media-page-header-details-motion-container
                         >
 
                             {children}
 
-                        </motion.div>
+                        </div>
 
                     </div>
                 </motion.div>
-            </motion.div>
+            </div>
         </>
     )
 }
@@ -339,7 +354,6 @@ export function MediaPageHeaderEntryDetails(props: MediaPageHeaderEntryDetailsPr
     } = props
 
     const ts = useThemeSettings()
-    const { y } = useWindowScroll()
 
     return (
         <>
@@ -375,9 +389,9 @@ export function MediaPageHeaderEntryDetails(props: MediaPageHeaderEntryDetailsPr
                             priority
                             placeholder={imageShimmer(700, 475)}
                             className="object-cover object-center"
-                            initial={{ scale: 1.1, x: 0 }}
-                            animate={{ scale: Math.min(1 + y * 0.0002, 1.05), x: 0 }}
-                            transition={{ duration: 0.15, ease: "easeOut" }}
+                            initial={{ scale: 1.04, x: 0 }}
+                            animate={{ scale: 1, x: 0 }}
+                            transition={{ duration: 0.12, ease: "easeOut" }}
                         />
                     </motion.div>
                 </motion.div>}

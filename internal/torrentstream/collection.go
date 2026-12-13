@@ -113,6 +113,7 @@ func (r *Repository) HydrateStreamCollection(opts *HydrateStreamCollectionOption
 	// Go through each entry in the currently watching list
 	wg := sync.WaitGroup{}
 	mu := sync.Mutex{}
+	sem := make(chan struct{}, 8)
 	wg.Add(len(currentlyWatching.Entries))
 	for _, entry := range currentlyWatching.Entries {
 		go func(entry *anilist.AnimeListEntry) {
@@ -150,8 +151,14 @@ func (r *Repository) HydrateStreamCollection(opts *HydrateStreamCollectionOption
 				return
 			}
 
-			// Get the media info
-			animeMetadata, err := opts.MetadataProviderRef.Get().GetAnimeMetadata(metadata.AnilistPlatform, mediaId)
+			// Get the media info (bounded concurrency to avoid connection bursts)
+			var animeMetadata *metadata.AnimeMetadata
+			var err error
+			func() {
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				animeMetadata, err = opts.MetadataProviderRef.Get().GetAnimeMetadata(metadata.AnilistPlatform, mediaId)
+			}()
 			if err != nil {
 				animeMetadata = anime.NewAnimeMetadataFromEpisodeCount(entry.GetMedia(), lo.RangeFrom(1, entry.GetMedia().GetCurrentEpisodeCount()))
 			}

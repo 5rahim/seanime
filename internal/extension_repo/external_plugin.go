@@ -61,6 +61,16 @@ func (r *Repository) GetPluginSettings() *StoredPluginSettingsData {
 	return &settings
 }
 
+// IsPluginLoaded reports whether the plugin with the given ID is currently loaded and active.
+func (r *Repository) IsPluginLoaded(pluginId string) bool {
+	gojaExt, ok := r.gojaExtensions.Get(pluginId)
+	if !ok || gojaExt == nil {
+		return false
+	}
+	ext := gojaExt.GetExtension()
+	return ext != nil && ext.Type == extension.TypePlugin
+}
+
 func (r *Repository) ListAnimeEntryEpisodeTabExtensions() (ret []*PluginEpisodeTabExtensionItem) {
 	r.gojaExtensions.Range(func(_ string, gojaExt GojaExtension) bool {
 		ext := gojaExt.GetExtension()

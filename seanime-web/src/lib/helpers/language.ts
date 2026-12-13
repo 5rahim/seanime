@@ -124,3 +124,93 @@ export function isTrackLanguageMatch(source: LanguageMatchSource, preference: st
         ...tokenizeLanguageValue(source.title),
     ].some(token => token === pref || detectTrackLanguage({ language: token }) === normalizedPref)
 }
+
+export type SubtitleTrackRankSource = {
+    title?: string | null;
+    label?: string | null;
+    language?: string | null;
+    lang?: string | null;
+    forced?: boolean | string | number | null;
+    default?: boolean | string | number | null;
+    hearingImpaired?: boolean | string | number | null;
+    "hearing-impaired"?: boolean | string | number | null;
+};
+
+function isTruthyTrackFlag(value: unknown): boolean {
+    if (typeof value === "boolean") return value
+    if (typeof value === "number") return value !== 0
+    if (typeof value === "string") {
+        const lower = value.trim().toLowerCase()
+        return lower === "yes" || lower === "true" || lower === "1"
+    }
+    return false
+}
+
+const FULL_SUBTITLE_RE = /\b(?:full|dialogue|dialog|complete|main)\b/i
+const FORCED_SUBTITLE_RE = /\bforced\b/i
+const EXPLICIT_SIGNS_SONGS_RE = /\b(?:signs?\s*(?:&|and|\/|\+|-)?\s*songs?|songs?\s*(?:&|and|\/|\+|-)?\s*signs?|(?:signs?|songs?)\s*only|only\s*(?:signs?|songs?)|karaoke|typeset(?:ting)?|op\s*[\/&+]\s*ed|text\s*only)\b/i
+const GENERIC_SIGNS_SONGS_RE = /\b(?:signs?|songs?)\b/i
+const COMMENTARY_SUBTITLE_RE = /\bcommentary\b/i
+const DUBTITLE_SUBTITLE_RE = /\b(?:dubtitles?|dub\s*(?:subs?|subtitles?|cc|captions?)|english\s*dub)\b/i
+const SDH_SUBTITLE_RE = /(?:\b(?:sdh|cc|closed\s*captions?|hearing\s*impaired)\b|\[hi\]|\(hi\))/i
+
+export function isForcedOrSignsSubtitleTrack(track: SubtitleTrackRankSource): boolean {
+    const title = String(track.title ?? track.label ?? "").trim()
+    if (isTruthyTrackFlag(track.forced) || FORCED_SUBTITLE_RE.test(title)) {
+        return true
+    }
+    if (EXPLICIT_SIGNS_SONGS_RE.test(title)) {
+        return true
+    }
+    if (GENERIC_SIGNS_SONGS_RE.test(title) && !FULL_SUBTITLE_RE.test(title)) {
+        return true
+    }
+    return false
+}
+
+// Ranks subtitle tracks so full dialogue subtitles are always preferred over
+// Forced / Signs & Songs / Dubtitle / SDH / Commentary tracks.
+export function getSubtitleTrackPreferenceScore(track: SubtitleTrackRankSource): number {
+    const title = String(track.title ?? track.label ?? "").trim()
+
+    if (COMMENTARY_SUBTITLE_RE.test(title)) {
+        return -200
+    }
+    if (isForcedOrSignsSubtitleTrack(track)) {
+        return -100
+    }
+    if (DUBTITLE_SUBTITLE_RE.test(title)) {
+        return 20
+    }
+    if (
+        isTruthyTrackFlag(track.hearingImpaired) ||
+        isTruthyTrackFlag(track["hearing-impaired"]) ||
+        SDH_SUBTITLE_RE.test(title)
+    ) {
+        return 40
+    }
+
+    let score = 100
+    if (FULL_SUBTITLE_RE.test(title)) {
+        score += 10
+    }
+    if (isTruthyTrackFlag(track.default)) {
+        score += 5
+    }
+    return score
+}
+
+export function selectBestSubtitleTrack<T extends SubtitleTrackRankSource>(tracks: T[]): T | undefined {
+    if (!tracks.length) return undefined
+
+    let best = tracks[0]
+    let bestScore = getSubtitleTrackPreferenceScore(best)
+    for (let i = 1; i < tracks.length; i++) {
+        const score = getSubtitleTrackPreferenceScore(tracks[i])
+        if (score > bestScore) {
+            best = tracks[i]
+            bestScore = score
+        }
+    }
+    return best
+}

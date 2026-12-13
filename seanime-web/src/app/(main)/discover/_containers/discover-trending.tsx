@@ -2,6 +2,8 @@ import { AL_BaseAnime, AL_BaseManga } from "@/api/generated/types"
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components/media-entry-card-skeleton"
 import { MediaGenreSelector } from "@/app/(main)/_features/media/_components/media-genre-selector"
+import { isNotInterestedHidden } from "@/app/(main)/_features/not-interested/not-interested"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { __discover_clickedCarouselDotAtom, __discover_hoveringHeaderAtom } from "@/app/(main)/discover/_components/discover-page-header"
 import { __discover_trendingGenresAtom, useDiscoverTrendingAnime } from "@/app/(main)/discover/_lib/handle-discover-queries"
 import { DiscoverOriginContext } from "@/app/(main)/discover/_lib/discover-origin"
@@ -25,6 +27,7 @@ export const __discover_setAnimeRandomNumberAtom = atom(
 export function DiscoverTrending() {
 
     const { data, isLoading } = useDiscoverTrendingAnime()
+    const notInterested = useNotInterestedState()
     const origin = React.useContext(DiscoverOriginContext)
     const setRandomTrendingAtom = useSetAtom(__discover_randomTrendingAtom)
     const isHoveringHeader = useAtomValue(__discover_hoveringHeaderAtom)
@@ -89,7 +92,7 @@ export function DiscoverTrending() {
             {/*<CarouselMasks />*/}
             <CarouselDotButtons />
             <CarouselContent className="px-6">
-                {!isLoading ? data?.Page?.media?.filter(Boolean).map(media => {
+                {!isLoading ? data?.Page?.media?.filter(Boolean).filter(media => !isNotInterestedHidden(notInterested, media.id)).map(media => {
                     return (
                         <MediaEntryCard
                             key={media.id}

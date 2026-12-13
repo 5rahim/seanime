@@ -4,7 +4,7 @@ import { VideoCorePgsRenderer } from "@/app/(main)/_features/video-core/video-co
 import { vc_getSubtitleStyle } from "@/app/(main)/_features/video-core/video-core-settings-menu"
 import { VideoCore_VideoPlaybackInfo, VideoCore_VideoSubtitleTrack, VideoCoreSettings } from "@/app/(main)/_features/video-core/video-core.atoms"
 import { logger } from "@/lib/helpers/debug"
-import { detectTrackLanguage, isTrackLanguageMatch } from "@/lib/helpers/language"
+import { detectTrackLanguage, isTrackLanguageMatch, selectBestSubtitleTrack } from "@/lib/helpers/language"
 import { getAssetUrl } from "@/lib/server/assets"
 import JASSUB from "jassub"
 import type { ASSEvent } from "jassub/dist/worker/util"
@@ -1197,20 +1197,16 @@ export function getDefaultSubtitleTrackNumber(
         })
 
         if (foundTracks?.length) {
-            // Find default or forced track
-            const defaultIndex = foundTracks.findIndex(t => t.forced)
-            return foundTracks[defaultIndex >= 0 ? defaultIndex : 0].number
+            const bestTrack = selectBestSubtitleTrack(foundTracks)
+            if (bestTrack) return bestTrack.number
         }
     }
 
-    // No preferred tracks found, look for default or forced tracks
-    const defaultOrForcedTracks = tracks?.filter?.(t => t.default || t.forced)
-    if (defaultOrForcedTracks?.length) {
-        // Prioritize default tracks over forced tracks
-        const defaultIndex = defaultOrForcedTracks.findIndex(t => t.default)
-        return defaultOrForcedTracks[defaultIndex >= 0 ? defaultIndex : 0].number
+    // No preferred language matched: still prefer full dialogue over forced / signs & songs tracks
+    if (tracks?.length) {
+        const bestTrack = selectBestSubtitleTrack(tracks)
+        if (bestTrack) return bestTrack.number
     }
 
-    // No forced/default tracks found, select the first track
-    return tracks?.[0]?.number ?? NO_TRACK_NUMBER
+    return NO_TRACK_NUMBER
 }

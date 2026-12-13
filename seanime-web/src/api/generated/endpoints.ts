@@ -42,6 +42,15 @@ export const API_ENDPOINTS = {
         },
         /**
          *  @description
+         *  Route returns watched anime IDs and their direct franchise relation IDs for Search season filtering.
+         */
+        GetAnimeCollectionRelations: {
+            key: "ANILIST-get-anime-collection-relations",
+            methods: ["GET"],
+            endpoint: "/api/v1/anilist/collection/relations",
+        },
+        /**
+         *  @description
          *  Route updates the user's list entry on Anilist.
          *  This is used to edit an entry on AniList.
          *  The "type" field is used to determine if the entry is an anime or manga and refreshes the collection accordingly.

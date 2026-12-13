@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"seanime/internal/api/anilist"
 	"seanime/internal/api/animap"
 	"seanime/internal/api/anizip"
@@ -19,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/goccy/go-json"
 	"github.com/rs/zerolog"
 	"github.com/samber/mo"
 	"golang.org/x/sync/singleflight"
@@ -29,6 +32,7 @@ type (
 		logger              *zerolog.Logger
 		fileCacher          *filecache.Cacher
 		animeMetadataCache  *result.BoundedCache[string, *metadata.AnimeMetadata]
+		negativeCache       *result.BoundedCache[string, struct{}]
 		singleflight        *singleflight.Group
 		extensionBankRef    *util.Ref[*extension.UnifiedBank]
 		customSourceManager *customsource.Manager
@@ -74,7 +78,8 @@ func NewProvider(options *NewProviderImplOptions) Provider {
 	ret := &ProviderImpl{
 		logger:              options.Logger,
 		fileCacher:          options.FileCacher,
-		animeMetadataCache:  result.NewBoundedCache[string, *metadata.AnimeMetadata](100),
+		animeMetadataCache:  result.NewBoundedCache[string, *metadata.AnimeMetadata](2500),
+		negativeCache:       result.NewBoundedCache[string, struct{}](1000),
 		singleflight:        &singleflight.Group{},
 		db:                  options.Database,
 		extensionBankRef:    options.ExtensionBankRef,
@@ -87,10 +92,15 @@ func NewProvider(options *NewProviderImplOptions) Provider {
 func (p *ProviderImpl) Close() {
 	p.customSourceManager.Close()
 	go p.animeMetadataCache.Clear()
+	go p.negativeCache.Clear()
 }
 
 func (p *ProviderImpl) ClearCache() {
 	p.animeMetadataCache.Clear()
+	p.negativeCache.Clear()
+	if p.fileCacher != nil && p.fileCacher.GetDir() != "" {
+		_ = os.RemoveAll(filepath.Join(p.fileCacher.GetDir(), "animap"))
+	}
 }
 
 // GetCache returns the anime metadata cache.
@@ -101,6 +111,7 @@ func (p *ProviderImpl) GetCache() *result.BoundedCache[string, *metadata.AnimeMe
 func (p *ProviderImpl) SetUseFallbackProvider(useFallback bool) {
 	if useFallback != p.useFallbackProvider.Load() {
 		go p.animeMetadataCache.Clear()
+		go p.negativeCache.Clear()
 	}
 	p.useFallbackProvider.Store(useFallback)
 }
@@ -109,6 +120,9 @@ func (p *ProviderImpl) GetAnimeMetadata(platform metadata.Platform, mId int) (re
 	cacheKey := GetAnimeMetadataCacheKey(platform, mId)
 	if cached, ok := p.animeMetadataCache.Get(cacheKey); ok {
 		return cached, nil
+	}
+	if _, missed := p.negativeCache.Get(cacheKey); missed {
+		return nil, errors.New("metadata not found (cached)")
 	}
 
 	res, err, _ := p.singleflight.Do(cacheKey, func() (interface{}, error) {
@@ -161,9 +175,12 @@ func (p *ProviderImpl) fetchAnimeMetadata(platform metadata.Platform, mId int) (
 		if ret == nil {
 			return nil, errors.New("no metadata was returned")
 		}
-		p.animeMetadataCache.SetT(GetAnimeMetadataCacheKey(platform, mId), ret, 1*time.Hour)
+		p.animeMetadataCache.SetT(GetAnimeMetadataCacheKey(platform, mId), ret, 6*time.Hour)
 		return ret, nil
 	}
+
+	diskKeyID := mId
+	cacheFromNetwork := false
 
 	if customSource, localId, isCustom, hasExtension := p.customSourceManager.GetProviderFromId(mId); isCustom {
 		if !hasExtension {
@@ -176,13 +193,17 @@ func (p *ProviderImpl) fetchAnimeMetadata(platform metadata.Platform, mId int) (
 		ret = m
 	} else if p.useFallbackProvider.Load() {
 		return p.AnizipFallback(platform, mId)
+	} else if diskMeta, ok := p.readDiskCache(platform, diskKeyID); ok {
+		ret = diskMeta
 	} else {
 		p.logger.Debug().Msgf("animap: Fetching metadata for %d", mId)
 
 		m, err := animap.FetchAnimapMedia(string(platform), mId)
 		if err != nil || m == nil {
+			p.negativeCache.SetT(GetAnimeMetadataCacheKey(platform, mId), struct{}{}, 10*time.Minute)
 			return nil, err
 		}
+		cacheFromNetwork = true
 
 		ret.Titles = m.Titles
 		ret.EpisodeCount = 0
@@ -254,9 +275,83 @@ func (p *ProviderImpl) fetchAnimeMetadata(platform metadata.Platform, mId int) (
 	ret = event.AnimeMetadata
 	mId = event.MediaId
 
-	p.animeMetadataCache.SetT(GetAnimeMetadataCacheKey(platform, mId), ret, 1*time.Hour)
+	p.animeMetadataCache.SetT(GetAnimeMetadataCacheKey(platform, mId), ret, 6*time.Hour)
+	if cacheFromNetwork {
+		metaToWrite := ret
+		go p.writeDiskCache(platform, diskKeyID, metaToWrite)
+	}
 
 	return ret, nil
+}
+
+const animapDiskCacheTTL = 24 * time.Hour
+
+func (p *ProviderImpl) animapDiskCachePath(platform metadata.Platform, mId int) string {
+	if p.fileCacher == nil || p.fileCacher.GetDir() == "" {
+		return ""
+	}
+	return filepath.Join(p.fileCacher.GetDir(), "animap", fmt.Sprintf("%s_%d.json", platform, mId))
+}
+
+func (p *ProviderImpl) readDiskCache(platform metadata.Platform, mId int) (*metadata.AnimeMetadata, bool) {
+	path := p.animapDiskCachePath(platform, mId)
+	if path == "" {
+		return nil, false
+	}
+	info, err := os.Stat(path)
+	if err != nil || time.Since(info.ModTime()) > animapDiskCacheTTL {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var m metadata.AnimeMetadata
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, false
+	}
+	if m.Titles == nil {
+		m.Titles = make(map[string]string)
+	}
+	if m.Episodes == nil {
+		m.Episodes = make(map[string]*metadata.EpisodeMetadata)
+	}
+	if m.Mappings == nil {
+		m.Mappings = &metadata.AnimeMappings{}
+	}
+	return &m, true
+}
+
+func (p *ProviderImpl) writeDiskCache(platform metadata.Platform, mId int, m *metadata.AnimeMetadata) {
+	path := p.animapDiskCachePath(platform, mId)
+	if path == "" || m == nil {
+		return
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "animap-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+	}
 }
 
 // GetAnimeMetadataWrapper creates a new anime wrapper.
@@ -406,7 +501,7 @@ func (p *ProviderImpl) AnizipFallback(platform metadata.Platform, mId int) (ret 
 	ret = event.AnimeMetadata
 	mId = event.MediaId
 
-	p.animeMetadataCache.SetT(GetAnimeMetadataCacheKey(platform, mId), ret, 1*time.Hour)
+	p.animeMetadataCache.SetT(GetAnimeMetadataCacheKey(platform, mId), ret, 6*time.Hour)
 
 	return ret, nil
 }

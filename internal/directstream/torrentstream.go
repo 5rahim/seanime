@@ -135,9 +135,11 @@ func (s *TorrentStream) LoadPlaybackInfo() (ret *player.PlaybackInfo, err error)
 		id := uuid.New().String()
 
 		var entryListData *anime.EntryListData
-		if animeCollection, ok := s.manager.animeCollection.Get(); ok {
-			if listEntry, ok := animeCollection.GetListEntryFromAnimeId(s.media.ID); ok {
-				entryListData = anime.NewEntryListData(listEntry)
+		if s.media != nil && s.media.ID > 0 {
+			if animeCollection, ok := s.manager.animeCollection.Get(); ok {
+				if listEntry, ok := animeCollection.GetListEntryFromAnimeId(s.media.ID); ok {
+					entryListData = anime.NewEntryListData(listEntry)
+				}
 			}
 		}
 
@@ -305,6 +307,86 @@ func (m *Manager) PlayTorrentStream(ctx context.Context, opts PlayTorrentStreamO
 			filename:              filepath.Base(opts.File.DisplayPath()),
 			episode:               episode,
 			episodeCollection:     episodeCollection,
+			subtitleEventCache:    result.NewMap[string, *mkvparser.SubtitleEvent](),
+			activeSubtitleStreams: result.NewMap[string, *SubtitleStream](),
+		},
+		streamReadyCh: make(chan struct{}),
+	}
+
+	go func() {
+		<-stream.streamReadyCh
+		m.loadStream(stream)
+	}()
+
+	return stream.streamReadyCh, nil
+}
+
+type PlayUntrackedTorrentStreamOptions struct {
+	ClientId      string
+	Title         string
+	EpisodeTitle  string
+	EpisodeNumber int
+	Torrent       *torrent.Torrent
+	File          *torrent.File
+	DownloadDir   string
+	OnTerminate   func()
+}
+
+// PlayUntrackedTorrentStream plays a magnet/torrent file directly without requiring an AniList media entry.
+func (m *Manager) PlayUntrackedTorrentStream(ctx context.Context, opts PlayUntrackedTorrentStreamOptions) (chan struct{}, error) {
+	if opts.Torrent == nil || opts.File == nil {
+		return nil, fmt.Errorf("cannot play untracked torrent stream: torrent or file is nil")
+	}
+
+	filename := filepath.Base(opts.File.DisplayPath())
+	title := opts.Title
+	if title == "" {
+		title = opts.Torrent.Name()
+	}
+	if title == "" {
+		title = filename
+	}
+	epTitle := opts.EpisodeTitle
+	if epTitle == "" {
+		epTitle = filename
+	}
+	epNumber := opts.EpisodeNumber
+	if epNumber <= 0 {
+		epNumber = 1
+	}
+
+	syntheticMedia := &anilist.BaseAnime{
+		ID: 0,
+		Title: &anilist.BaseAnime_Title{
+			UserPreferred: &title,
+			English:       &title,
+			Romaji:        &title,
+		},
+	}
+
+	syntheticEpisode := &anime.Episode{
+		Type:           anime.LocalFileTypeMain,
+		DisplayTitle:   epTitle,
+		EpisodeTitle:   filename,
+		EpisodeNumber:  epNumber,
+		ProgressNumber: epNumber,
+		AniDBEpisode:   fmt.Sprintf("%d", epNumber),
+		BaseAnime:      syntheticMedia,
+	}
+
+	stream := &TorrentStream{
+		torrent:     opts.Torrent,
+		file:        opts.File,
+		downloadDir: opts.DownloadDir,
+		onTerminate: opts.OnTerminate,
+		BaseStream: BaseStream{
+			manager:               m,
+			logger:                m.Logger,
+			clientId:              opts.ClientId,
+			media:                 syntheticMedia,
+			filename:              filename,
+			episode:               syntheticEpisode,
+			episodeCollection:     &anime.EpisodeCollection{Episodes: []*anime.Episode{syntheticEpisode}},
 			subtitleEventCache:    result.NewMap[string, *mkvparser.SubtitleEvent](),
 			activeSubtitleStreams: result.NewMap[string, *SubtitleStream](),
 		},

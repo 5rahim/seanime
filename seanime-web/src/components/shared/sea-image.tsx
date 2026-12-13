@@ -107,14 +107,29 @@ const Image = forwardRef<HTMLImageElement, _ImageProps>((
     ref,
 ) => {
     const [isLoaded, setIsLoaded] = useState(false)
+    const internalRef = React.useRef<HTMLImageElement | null>(null)
+
+    const setRefs = React.useCallback((node: HTMLImageElement | null) => {
+        internalRef.current = node
+        if (typeof ref === "function") {
+            ref(node)
+        } else if (ref) {
+            ref.current = node
+        }
+    }, [ref])
 
     const isStaticImport = typeof src === "object" && src !== null && "src" in src
     const imageSrc = overrideSrc || (isStaticImport ? src.src : src)
 
     const staticBlur = isStaticImport ? src.blurDataURL : undefined
 
-    useEffect(() => {
-        setIsLoaded(false)
+    React.useLayoutEffect(() => {
+        const el = internalRef.current
+        if (el && el.complete && el.naturalWidth > 0) {
+            setIsLoaded(true)
+        } else {
+            setIsLoaded(false)
+        }
     }, [imageSrc])
 
     const blurUrl = (placeholder && placeholder !== "blur" && placeholder !== "empty")
@@ -144,7 +159,7 @@ const Image = forwardRef<HTMLImageElement, _ImageProps>((
 
     return (
         <img
-            ref={ref}
+            ref={setRefs}
             src={imageSrc}
             alt={alt}
             width={imageWidth}

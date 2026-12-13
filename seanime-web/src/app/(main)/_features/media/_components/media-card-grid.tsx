@@ -104,81 +104,108 @@ export function MediaCardLazyGridRenderer({
     maxCol = 8,
     ...rest
 }: MediaCardLazyGridProps) {
-    const [visibleIndices, setVisibleIndices] = React.useState<Set<number>>(new Set())
-    const [itemHeights, setItemHeights] = React.useState<Map<number, number>>(new Map())
+    const _colClasses = React.useMemo(
+        () => colClasses.map(n => ({ min: n.min, cols: n.cols > maxCol ? maxCol : n.cols })),
+        [maxCol],
+    )
+
+    // Determine initial columns from the largest matching breakpoint.
+    const initialColumns = React.useMemo(() => {
+        const width = typeof window !== "undefined" ? window.innerWidth : 1920
+        let cols = 2
+        for (const c of _colClasses) {
+            if (width >= c.min) {
+                cols = c.cols
+            }
+        }
+        return cols
+    }, [_colClasses])
+
+    const [visibleIndices, setVisibleIndices] = React.useState<Set<number>>(() =>
+        new Set(Array.from(Array(Math.min(initialColumns * 2, itemCount)).keys())),
+    )
+    const itemHeightsRef = React.useRef<Map<string, number>>(new Map())
     const gridRef = React.useRef<HTMLDivElement>(null)
     const itemRefs = React.useRef<(HTMLDivElement | null)[]>([])
     const observerRef = React.useRef<IntersectionObserver | null>(null)
 
-    const _colClasses = colClasses.map(n => ({ min: n.min, cols: n.cols > maxCol ? maxCol : n.cols }))
-
-    // Determine initial columns based on window width
-    const initialColumns = _colClasses.find(c => window.innerWidth >= c.min)?.cols ?? 8
-
-    // Initialize visible indices with first row
+    // Keep previously visible items mounted when itemCount changes (e.g. Load more or filtering)
+    // instead of resetting the entire grid to skeletons.
     React.useEffect(() => {
-        const initialVisibleIndices = new Set(
-            Array.from(Array(Math.min(initialColumns, itemCount)).keys()),
-        )
-        setVisibleIndices(initialVisibleIndices)
-
-        // Clear heights when component unmounts
-        return () => {
-            setItemHeights(new Map())
-        }
+        itemRefs.current.length = itemCount
+        setVisibleIndices(prev => {
+            let changed = false
+            const next = new Set<number>()
+            const minAlwaysVisible = Math.min(initialColumns, itemCount)
+            for (let i = 0; i < minAlwaysVisible; i++) {
+                next.add(i)
+                if (!prev.has(i)) changed = true
+            }
+            prev.forEach(idx => {
+                if (idx >= 0 && idx < itemCount) {
+                    next.add(idx)
+                } else {
+                    changed = true
+                }
+            })
+            return changed || next.size !== prev.size ? next : prev
+        })
     }, [initialColumns, itemCount])
 
-    // Intersection Observer to track which items become visible
+    // Intersection Observer to track which items become visible (batched per callback)
     React.useEffect(() => {
         if (!gridRef.current) return
 
         const observerOptions = {
             root: null,
-            rootMargin: "200px 0px",
+            rootMargin: "900px 0px",
             threshold: 0,
         }
 
-        observerRef.current = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                const index = parseInt(entry.target.getAttribute("data-index") ?? "-1")
+        const keepRevealedMounted = itemCount <= 300
 
-                if (entry.isIntersecting) {
-                    // Add to visible indices
-                    setVisibleIndices(prev => {
-                        const updated = new Set(prev)
-                        updated.add(index)
-                        return updated
-                    })
-                } else {
-                    // Remove from visible indices when scrolled out
-                    setVisibleIndices(prev => {
-                        const updated = new Set(prev)
-                        // Keep initial row always visible
-                        if (index >= initialColumns) {
+        observerRef.current = new IntersectionObserver((entries) => {
+            setVisibleIndices(prev => {
+                let updated: Set<number> | null = null
+                for (const entry of entries) {
+                    const index = parseInt(entry.target.getAttribute("data-index") ?? "-1", 10)
+                    if (index < 0) continue
+
+                    if (entry.isIntersecting) {
+                        if (!prev.has(index)) {
+                            if (!updated) updated = new Set(prev)
+                            updated.add(index)
+                        }
+                    } else if (!keepRevealedMounted && index >= initialColumns) {
+                        if (prev.has(index)) {
+                            if (!updated) updated = new Set(prev)
                             updated.delete(index)
                         }
-                        return updated
-                    })
+                    }
                 }
+                return updated ?? prev
             })
         }, observerOptions)
 
-        // Observe all items
-        itemRefs.current.forEach(ref => {
-            if (ref) observerRef.current?.observe(ref)
-        })
+        // Observe all current items
+        for (let i = 0; i < itemCount; i++) {
+            const ref = itemRefs.current[i]
+            if (ref) observerRef.current.observe(ref)
+        }
 
         return () => {
             observerRef.current?.disconnect()
         }
     }, [itemCount, initialColumns])
 
-    // Function to update item heights
-    const updateItemHeight = React.useCallback((index: number, height: number) => {
-        setItemHeights(prev => {
-            const updated = new Map(prev)
-            updated.set(index, height)
-            return updated
+    // Store measured item height without forcing synchronous layout reads or re-renders
+    const scheduleItemHeightMeasure = React.useCallback((itemKey: string, el: HTMLDivElement | null) => {
+        if (!el || itemHeightsRef.current.has(itemKey) || typeof window === "undefined") return
+        window.requestAnimationFrame(() => {
+            const height = el.offsetHeight
+            if (height > 0) {
+                itemHeightsRef.current.set(itemKey, height)
+            }
         })
     }, [])
 
@@ -190,26 +217,25 @@ export function MediaCardLazyGridRenderer({
             )} ref={gridRef}
             >
                 {React.Children.map(children, (child, index) => {
+                    const element = React.isValidElement(child) ? child : null
+                    const elementProps = element?.props as Record<string, any> | undefined
+                    const itemKey = element?.key != null ? String(element.key) : String(index)
+                    const mediaId = elementProps?.media?.id ?? elementProps?.["data-media-id"]
                     const isVisible = visibleIndices.has(index)
-                    const storedHeight = itemHeights.get(index)
+                    const storedHeight = itemHeightsRef.current.get(itemKey)
 
                     return (
                         <div
                             data-media-card-lazy-grid-item
+                            data-media-id={mediaId != null ? String(mediaId) : undefined}
                             ref={el => { itemRefs.current[index] = el }}
                             data-index={index}
-                            key={!!(child as React.ReactElement)?.key ? (child as React.ReactElement)?.key : index}
-                            className="transition-all duration-300 ease-in-out"
+                            key={itemKey}
                         >
                             {isVisible ? (
                                 <div
                                     data-media-card-lazy-grid-item-content
-                                    ref={(el) => {
-                                        // Measure and store height when first rendered
-                                        if (el && !storedHeight) {
-                                            updateItemHeight(index, el.offsetHeight)
-                                        }
-                                    }}
+                                    ref={el => scheduleItemHeightMeasure(itemKey, el)}
                                 >
                                     {child}
                                 </div>

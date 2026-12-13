@@ -15,6 +15,7 @@ import {
     ADVANCED_SEARCH_TYPE,
 } from "@/app/(main)/search/_lib/advanced-search-constants"
 import { __advancedSearch_paramsAtom } from "@/app/(main)/search/_lib/advanced-search.atoms"
+import { ADVANCED_SEARCH_SERIES_SEASON, type SeriesSeasonFilter } from "@/app/(main)/search/_lib/search-season-filter"
 import { AppLayoutStack } from "@/components/ui/app-layout"
 import { IconButton } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
@@ -29,7 +30,7 @@ import React, { useState } from "react"
 import { BiTrash, BiWorld } from "react-icons/bi"
 import { FaRegStar, FaSortAmountDown } from "react-icons/fa"
 import { FiSearch } from "react-icons/fi"
-import { LuCalendar, LuLeaf } from "react-icons/lu"
+import { LuCalendar, LuLayers, LuLeaf } from "react-icons/lu"
 import { MdOutlineBook, MdPersonalVideo } from "react-icons/md"
 import { RiSignalTowerLine } from "react-icons/ri"
 import { TbSwords, TbTagsFilled } from "react-icons/tb"
@@ -49,7 +50,7 @@ export function AdvancedSearchOptions() {
             (params.status === null || !params.status.length) &&
             params.format === null && params.season === null && params.year === null && params.isAdult === false && params.minScore === null &&
             (params.type === "anime"
-                ? (!params.studio && (params.animeOrigin ?? "all") === "all")
+                ? (!params.studio && (params.animeOrigin ?? "all") === "all" && (params.seriesSeason ?? "all") === "all" && !params.includeWatched)
                 : !params.countryOfOrigin))
     }, [params])
 
@@ -90,6 +91,31 @@ export function AdvancedSearchOptions() {
                         options={[...DISCOVER_ORIGINS]} value={params.animeOrigin ?? "all"}
                         onValueChange={value => setParams(draft => { draft.animeOrigin = value as DiscoverOrigin })}
                     />
+                    <div className="w-full space-y-2">
+                        <Select
+                            leftAddon={<LuLayers className={cn((params.seriesSeason ?? "all") !== "all" && "text-indigo-300 font-bold text-xl")} />}
+                            name="SeriesSeason"
+                            label="Series"
+                            className="w-full"
+                            options={ADVANCED_SEARCH_SERIES_SEASON}
+                            value={params.seriesSeason ?? "all"}
+                            onValueChange={value => setParams(draft => {
+                                draft.seriesSeason = value as SeriesSeasonFilter
+                            })}
+                        />
+                        {(params.seriesSeason ?? "all") !== "all" && (
+                            <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={params.includeWatched}
+                                    onChange={e => setParams(draft => {
+                                        draft.includeWatched = e.target.checked
+                                    })}
+                                />
+                                Include watched / completed
+                            </label>
+                        )}
+                    </div>
                     <StudioFilter />
                 </>}
                 <Combobox
@@ -229,6 +255,7 @@ export function AdvancedSearchOptions() {
                         ...prev,
                         active: true,
                         title: null,
+                        titleBypassFilters: false,
                         sorting: null,
                         status: null,
                         genre: null,
@@ -239,6 +266,8 @@ export function AdvancedSearchOptions() {
                         minScore: null,
                         countryOfOrigin: null,
                         animeOrigin: "all",
+                        seriesSeason: "all",
+                        includeWatched: false,
                         studio: null,
                         mainStudioOnly: false,
                         // isAdult: false,
@@ -288,9 +317,9 @@ function StudioFilter() {
 }
 
 function TitleInput() {
-    const [inputValue, setInputValue] = useState("")
-    const debouncedTitle = useDebounce(inputValue, 500)
     const [params, setParams] = useAtom(__advancedSearch_paramsAtom)
+    const [inputValue, setInputValue] = useState(params.title || "")
+    const debouncedTitle = useDebounce(inputValue, 500)
 
     const ref = React.useRef<HTMLInputElement | null>(null)
 
@@ -300,8 +329,13 @@ function TitleInput() {
 
     useUpdateEffect(() => {
         setParams(draft => {
-            draft.title = debouncedTitle
-            return
+            if (draft.titleBypassFilters && debouncedTitle.trim() === (draft.title ?? "").trim()) {
+                return
+            }
+            draft.title = debouncedTitle || null
+            if (!debouncedTitle.trim()) {
+                draft.titleBypassFilters = false
+            }
         })
     }, [debouncedTitle])
 
@@ -309,12 +343,35 @@ function TitleInput() {
         setInputValue(params.title || "")
     }, [params.title])
 
+    const handleValueChange = React.useCallback((v: string) => {
+        setInputValue(v)
+        setParams(draft => {
+            if (draft.titleBypassFilters && v.trim() !== (draft.title ?? "").trim()) {
+                draft.titleBypassFilters = false
+            }
+        })
+    }, [setParams])
+
+    const handleKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key !== "Enter") return
+        e.preventDefault()
+        const trimmed = e.currentTarget.value.trim()
+        setParams(draft => {
+            draft.title = trimmed || null
+            draft.titleBypassFilters = trimmed.length > 0
+        })
+    }, [setParams])
+
     return (
         <TextInput
             ref={ref}
-            leftIcon={<FiSearch />} placeholder="Title" className="w-full"
+            leftIcon={<FiSearch />}
+            placeholder="Title (Enter: all)"
+            title="Type to filter current results, or press Enter to search all titles ignoring filters"
+            className="w-full"
             value={inputValue}
-            onValueChange={v => setInputValue(v)}
+            onValueChange={handleValueChange}
+            onKeyDown={handleKeyDown}
         />
     )
 }

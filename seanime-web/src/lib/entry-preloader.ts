@@ -14,12 +14,13 @@ type EntryPreloadOptions = {
     bypassBudget?: boolean
 }
 
-export const ENTRY_PRELOAD_STALE_TIME = 10 * 1000
-const ENTRY_PRELOAD_GC_TIME = 90 * 1000
+export const ENTRY_PRELOAD_STALE_TIME = 60 * 1000
+const ENTRY_PRELOAD_GC_TIME = 5 * 60 * 1000
 // dense grids and viewport preloading can surface a lot of entry cards at once
 const TOKEN_CAPACITY = 10
 const TOKEN_REFILL_MS = 6000
 const MAX_QUEUED_PRELOADS = 24
+const MAX_CONCURRENT_PRELOADS = 3
 
 let tokens = TOKEN_CAPACITY
 let lastRefill = Date.now()
@@ -138,7 +139,7 @@ function takeToken() {
 
 function scheduleQueue() {
     if (!isEntryPreloadingEnabled()) return
-    if (queueTimer || queued.size === 0 || typeof window === "undefined") return
+    if (queueTimer || queued.size === 0 || inFlight.size >= MAX_CONCURRENT_PRELOADS || typeof window === "undefined") return
 
     // keep hover and viewport warming even when a whole card row becomes visible together
     refillTokens()
@@ -151,7 +152,7 @@ function drainQueue() {
     if (!isEntryPreloadingEnabled()) return
     refillTokens()
 
-    while (tokens > 0 && queued.size > 0) {
+    while (tokens > 0 && queued.size > 0 && inFlight.size < MAX_CONCURRENT_PRELOADS) {
         const next = queued.entries().next().value
         if (!next) break
 
@@ -221,8 +222,8 @@ export function preloadMediaEntry(href: Nullish<string>, options?: EntryPreloadO
     const key = getTargetKey(target)
     if (inFlight.has(key) || isWarm(target)) return
 
-    // collection-backed entries can skip the budget
-    if (options?.bypassBudget) {
+    // collection-backed entries can skip the budget only when below concurrency cap
+    if (options?.bypassBudget && inFlight.size < MAX_CONCURRENT_PRELOADS) {
         queued.delete(key)
         void runEntryPreload(target)
         return
@@ -230,7 +231,7 @@ export function preloadMediaEntry(href: Nullish<string>, options?: EntryPreloadO
 
     if (queued.has(key)) return
 
-    if (takeToken()) {
+    if (inFlight.size < MAX_CONCURRENT_PRELOADS && takeToken()) {
         void runEntryPreload(target)
         return
     }

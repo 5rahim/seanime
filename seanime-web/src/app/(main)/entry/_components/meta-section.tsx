@@ -2,6 +2,7 @@ import { AL_AnimeDetailsById_Media, Anime_Entry } from "@/api/generated/types"
 import { AnimeAutoDownloaderButton } from "@/app/(main)/_features/anime-library/_containers/anime-auto-downloader-button"
 import { ToggleLockFilesButton } from "@/app/(main)/_features/anime-library/_containers/toggle-lock-files-button"
 import { TrailerModal } from "@/app/(main)/_features/anime/_components/trailer-modal"
+import { AnimeCustomListsDropdown } from "@/app/(main)/_features/media/_components/anime-custom-lists-control"
 import { AnimeEntryStudio } from "@/app/(main)/_features/media/_components/anime-entry-studio"
 import {
     AnimeEntryRankings,
@@ -192,6 +193,14 @@ export function MetaSection(props: { entry: Anime_Entry, details: AL_AnimeDetail
                     >
 
                         <AnimeEntryDropdownMenu entry={entry} details={details} />
+
+                        {!entry._isNakamaEntry && (
+                            <AnimeCustomListsDropdown
+                                mediaId={entry.mediaId}
+                                hasExistingEntry={!!entry.listData}
+                                size="md"
+                            />
+                        )}
 
                         <AnimeAutoDownloaderButton entry={entry} size="md" />
 

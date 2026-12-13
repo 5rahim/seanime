@@ -1,5 +1,7 @@
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components/media-entry-card-skeleton"
+import { isNotInterestedHidden } from "@/app/(main)/_features/not-interested/not-interested"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { useDiscoverUpcomingAnime } from "@/app/(main)/discover/_lib/handle-discover-queries"
 import { Carousel, CarouselContent, CarouselDotButtons } from "@/components/ui/carousel"
 import React from "react"
@@ -8,6 +10,7 @@ export function DiscoverUpcoming() {
 
     const ref = React.useRef<HTMLDivElement>(null)
     const { data, isLoading } = useDiscoverUpcomingAnime(ref)
+    const notInterested = useNotInterestedState()
 
     return (
         <Carousel
@@ -22,7 +25,7 @@ export function DiscoverUpcoming() {
             {/*<CarouselMasks />*/}
             <CarouselDotButtons />
             <CarouselContent className="px-6" ref={ref}>
-                {!isLoading ? data?.Page?.media?.filter(Boolean).map(media => {
+                {!isLoading ? data?.Page?.media?.filter(Boolean).filter(media => !isNotInterestedHidden(notInterested, media.id)).map(media => {
                     return (
 
                         <MediaEntryCard

@@ -11,6 +11,7 @@ import { UpdateModal } from "@/app/(main)/_features/update/update-modal"
 import { useAutoDownloaderQueueCount } from "@/app/(main)/_hooks/autodownloader-queue-count"
 import { useWebsocketMessageListener } from "@/app/(main)/_hooks/handle-websockets"
 import { useMissingEpisodeCount } from "@/app/(main)/_hooks/missing-episodes-loader"
+import { useDiscoverHref } from "@/app/(main)/discover/_lib/discover.atoms"
 import { useCurrentUser, useServerStatus } from "@/app/(main)/_hooks/use-server-status"
 import { ConfirmationDialog, useConfirmationDialog } from "@/components/shared/confirmation-dialog"
 import { SeaLink } from "@/components/shared/sea-link"
@@ -166,6 +167,7 @@ function SidebarNavigation({ isCollapsed, containerRef }: { isCollapsed: boolean
     const router = useRouter()
     const pathname = usePathname()
     const serverStatus = useServerStatus()
+    const discoverHref = useDiscoverHref(serverStatus?.settings?.library?.enableManga)
 
     // Commands
     const { setSeaCommandOpen } = useSeaCommand()
@@ -231,7 +233,7 @@ function SidebarNavigation({ isCollapsed, containerRef }: { isCollapsed: boolean
             id: "discover",
             iconType: LuCompass,
             name: "Discover",
-            href: "/discover",
+            href: discoverHref,
             isCurrent: pathname === "/discover",
         },
         {
@@ -292,6 +294,7 @@ function SidebarNavigation({ isCollapsed, containerRef }: { isCollapsed: boolean
         }] : [],
     ], [
         pathname,
+        discoverHref,
         missingEpisodeCount,
         serverStatus?.settings?.library?.enableManga,
         serverStatus?.settings?.library?.torrentProvider,

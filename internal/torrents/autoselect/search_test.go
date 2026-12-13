@@ -588,6 +588,25 @@ func TestShouldSearchBatch(t *testing.T) {
 			},
 			expected: true,
 		},
+		{
+			name: "Netflix simultaneous full-season drop (same start and end date, yesterday)",
+			media: &anilist.CompleteAnime{
+				Status:   new(anilist.MediaStatusFinished),
+				Format:   new(anilist.MediaFormatOna),
+				Episodes: new(12),
+				StartDate: &anilist.CompleteAnime_StartDate{
+					Year:  new(yesterday.Year()),
+					Month: new(int(yesterday.Month())),
+					Day:   new(yesterday.Day()),
+				},
+				EndDate: &anilist.CompleteAnime_EndDate{
+					Year:  new(yesterday.Year()),
+					Month: new(int(yesterday.Month())),
+					Day:   new(yesterday.Day()),
+				},
+			},
+			expected: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -596,6 +615,110 @@ func TestShouldSearchBatch(t *testing.T) {
 			assert.Equal(t, tt.expected, result)
 		})
 	}
+}
+
+type batchAwareSearchProvider struct {
+	*TestSearchProvider
+	BatchResults  map[string][]*hibiketorrent.AnimeTorrent
+	SingleResults map[string][]*hibiketorrent.AnimeTorrent
+	BatchCalls    []bool
+}
+
+func (p *batchAwareSearchProvider) SmartSearch(opts hibiketorrent.AnimeSmartSearchOptions) ([]*hibiketorrent.AnimeTorrent, error) {
+	p.SearchCallCount++
+	p.LastResolution = opts.Resolution
+	p.LastBatchSetting = opts.Batch
+	p.BatchCalls = append(p.BatchCalls, opts.Batch)
+	if opts.Batch {
+		return p.BatchResults[opts.Resolution], nil
+	}
+	return p.SingleResults[opts.Resolution], nil
+}
+
+func TestSearchFromProvider_SingleToBatchFallbackForFinishedBatchOnlyShow(t *testing.T) {
+	now := time.Now().UTC()
+	threeDaysAgo := now.AddDate(0, 0, -3)
+	media := &anilist.CompleteAnime{
+		ID: 213457,
+		Title: &anilist.CompleteAnime_Title{
+			Romaji:  new("Fool Night"),
+			English: new("Fool Night"),
+		},
+		Status:   new(anilist.MediaStatusFinished),
+		Format:   new(anilist.MediaFormatOna),
+		Episodes: new(12),
+		EndDate: &anilist.CompleteAnime_EndDate{
+			Year:  new(threeDaysAgo.Year()),
+			Month: new(int(threeDaysAgo.Month())),
+			Day:   new(threeDaysAgo.Day()),
+		},
+		IsAdult: new(false),
+	}
+
+	batchTorrent := &hibiketorrent.AnimeTorrent{
+		Name:     "Fool Night S01 1080p NF WEB-DL (Batch)",
+		InfoHash: "varyg-batch",
+		Seeders:  146,
+		IsBatch:  true,
+	}
+
+	provider := &batchAwareSearchProvider{
+		TestSearchProvider: &TestSearchProvider{CanSmartSearch: true},
+		SingleResults:      map[string][]*hibiketorrent.AnimeTorrent{"1080p": {}},
+		BatchResults:       map[string][]*hibiketorrent.AnimeTorrent{"1080p": {batchTorrent}},
+	}
+
+	autoSelect := setupTestAutoSelect(t, provider)
+	profile := &anime.AutoSelectProfile{
+		Providers:   []string{"fake-provider"},
+		Resolutions: []string{"1080p"},
+	}
+
+	// Even when initial shouldSearchBatch is false (no StartDate), single search finding 0 falls back to batch.
+	torrents, err := autoSelect.searchFromProvider(context.Background(), "fake-provider", media, 6, false, profile)
+	require.NoError(t, err)
+	require.Len(t, torrents, 1)
+	assert.Equal(t, "varyg-batch", torrents[0].InfoHash)
+	assert.Equal(t, []bool{false, true}, provider.BatchCalls)
+}
+
+func TestSearchFromProvider_RetainsWeakBatchWhenSingleSearchEmpty(t *testing.T) {
+	media := &anilist.CompleteAnime{
+		ID: 99999,
+		Title: &anilist.CompleteAnime_Title{
+			Romaji:  new("Batch Show"),
+			English: new("Batch Show"),
+		},
+		Status:   new(anilist.MediaStatusFinished),
+		Format:   new(anilist.MediaFormatOna),
+		Episodes: new(12),
+		IsAdult:  new(false),
+	}
+
+	weakBatch := &hibiketorrent.AnimeTorrent{
+		Name:     "Batch Show S01 1080p (Batch)",
+		InfoHash: "weak-batch",
+		Seeders:  5, // Below validateBatchResults threshold of 15
+		IsBatch:  true,
+	}
+
+	provider := &batchAwareSearchProvider{
+		TestSearchProvider: &TestSearchProvider{CanSmartSearch: true},
+		BatchResults:       map[string][]*hibiketorrent.AnimeTorrent{"1080p": {weakBatch}},
+		SingleResults:      map[string][]*hibiketorrent.AnimeTorrent{"1080p": {}},
+	}
+
+	autoSelect := setupTestAutoSelect(t, provider)
+	profile := &anime.AutoSelectProfile{
+		Providers:   []string{"fake-provider"},
+		Resolutions: []string{"1080p"},
+	}
+
+	torrents, err := autoSelect.searchFromProvider(context.Background(), "fake-provider", media, 2, true, profile)
+	require.NoError(t, err)
+	require.Len(t, torrents, 1)
+	assert.Equal(t, "weak-batch", torrents[0].InfoHash)
+	assert.Equal(t, []bool{true, false}, provider.BatchCalls)
 }
 
 func TestGetProvidersToSearch(t *testing.T) {

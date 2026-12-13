@@ -31,7 +31,6 @@ import { StaticTabs } from "@/components/ui/tabs"
 import { usePathname, useRouter, useSearchParams } from "@/lib/navigation"
 import { atom, useAtomValue } from "jotai"
 import { useAtom, useSetAtom } from "jotai/react"
-import { AnimatePresence } from "motion/react"
 import React from "react"
 import { FiGlobe } from "react-icons/fi"
 import { HiOutlineServerStack } from "react-icons/hi2"
@@ -69,6 +68,65 @@ function getPluginSourceId(source: string | null | undefined) {
     if (source.startsWith("ext:")) return source.slice("ext:".length)
     if (source.startsWith("episodeTab:")) return getPluginEpisodeTabExtensionId(source)
     return ""
+}
+
+function resolveInitialEntryView(params: {
+    animeEntry: Anime_Entry | undefined
+    animeEntryLoading: boolean
+    serverStatus: ReturnType<typeof useServerStatus>
+    tab: string | null
+    registeredEpisodeTabExtensions: Array<{ id: string }> | undefined
+    registeredEpisodeTabExtensionsFetched: boolean
+    registeredEpisodeTabExtensionIds: Set<string>
+}): { view: string | null, ready: boolean } {
+    const {
+        animeEntry,
+        animeEntryLoading,
+        serverStatus,
+        tab,
+        registeredEpisodeTabExtensions,
+        registeredEpisodeTabExtensionsFetched,
+        registeredEpisodeTabExtensionIds,
+    } = params
+
+    if (animeEntryLoading || !serverStatus?.settings) {
+        return { view: null, ready: false }
+    }
+
+    if (animeEntry?.media?.status === "NOT_YET_RELEASED") {
+        return { view: "library", ready: true }
+    }
+
+    const automaticView = getAutomaticAnimeEntryView(animeEntry, serverStatus)
+
+    if (tab) {
+        const pluginId = getPluginSourceId(tab)
+        if (pluginId) {
+            if (!registeredEpisodeTabExtensions && !registeredEpisodeTabExtensionsFetched) {
+                return { view: null, ready: false }
+            }
+            if (registeredEpisodeTabExtensionIds.has(pluginId)) {
+                return { view: getPluginEpisodeTabViewId(pluginId), ready: true }
+            }
+        } else if (isBuiltInAnimeEntryViewAvailable(tab, serverStatus)) {
+            return { view: tab, ready: true }
+        }
+    }
+
+    const defaultSource = serverStatus?.settings?.library?.defaultPlaybackSource || ""
+    const pluginId = getPluginSourceId(defaultSource)
+    if (pluginId) {
+        if (!registeredEpisodeTabExtensions && !registeredEpisodeTabExtensionsFetched) {
+            return { view: null, ready: false }
+        }
+        if (registeredEpisodeTabExtensionIds.has(pluginId)) {
+            return { view: getPluginEpisodeTabViewId(pluginId), ready: true }
+        }
+    } else if (defaultSource && isBuiltInAnimeEntryViewAvailable(defaultSource, serverStatus)) {
+        return { view: defaultSource, ready: true }
+    }
+
+    return { view: automaticView, ready: true }
 }
 
 export function useAnimeEntryPageView() {
@@ -132,6 +190,24 @@ export function AnimeEntryPage() {
         return new Set((registeredEpisodeTabExtensions ?? []).map(ext => ext.id))
     }, [registeredEpisodeTabExtensions])
 
+    const resolvedInitialView = React.useMemo(() => resolveInitialEntryView({
+        animeEntry,
+        animeEntryLoading,
+        serverStatus,
+        tab,
+        registeredEpisodeTabExtensions,
+        registeredEpisodeTabExtensionsFetched,
+        registeredEpisodeTabExtensionIds,
+    }), [
+        animeEntry,
+        animeEntryLoading,
+        serverStatus,
+        tab,
+        registeredEpisodeTabExtensions,
+        registeredEpisodeTabExtensionsFetched,
+        registeredEpisodeTabExtensionIds,
+    ])
+
     React.useLayoutEffect(() => {
         if (!animeEntry) return
         try {
@@ -145,8 +221,10 @@ export function AnimeEntryPage() {
     }, [animeEntry])
 
     const mediaIdRef = React.useRef(mediaId)
+    const isPendingInitialSwitch = !switchedView.current || mediaIdRef.current !== mediaId
+    const effectiveView = isPendingInitialSwitch && resolvedInitialView.view ? resolvedInitialView.view : currentView
 
-    React.useEffect(() => {
+    React.useLayoutEffect(() => {
         if (mediaIdRef.current !== mediaId) {
             switchedView.current = false
             mediaIdRef.current = mediaId
@@ -157,64 +235,18 @@ export function AnimeEntryPage() {
             return
         }
 
-            if (!serverStatus?.settings) return
+        if (switchedView.current) return
+        if (!resolvedInitialView.ready || !resolvedInitialView.view) return
 
-        if (
-            !animeEntryLoading &&
-            animeEntry &&
-            animeEntry?.media?.status === "NOT_YET_RELEASED"
-        ) {
-            switchedView.current = true
-            setView("library")
-            return
-        }
-
-            if (switchedView.current) return
-
-            const automaticView = getAutomaticAnimeEntryView(animeEntry, serverStatus)
-            let nextView = ""
-
-            if (tab) {
-                const pluginId = getPluginSourceId(tab)
-                if (pluginId) {
-                    if (!registeredEpisodeTabExtensions && !registeredEpisodeTabExtensionsFetched) return
-                    if (registeredEpisodeTabExtensionIds.has(pluginId)) {
-                        nextView = getPluginEpisodeTabViewId(pluginId)
-                    }
-                } else if (isBuiltInAnimeEntryViewAvailable(tab, serverStatus)) {
-                    nextView = tab
-            }
-        }
-
-            if (!nextView) {
-                const defaultSource = serverStatus?.settings?.library?.defaultPlaybackSource || ""
-                const pluginId = getPluginSourceId(defaultSource)
-                if (pluginId) {
-                    if (!registeredEpisodeTabExtensions && !registeredEpisodeTabExtensionsFetched) return
-                    if (registeredEpisodeTabExtensionIds.has(pluginId)) {
-                        nextView = getPluginEpisodeTabViewId(pluginId)
-                    }
-                } else if (defaultSource && isBuiltInAnimeEntryViewAvailable(defaultSource, serverStatus)) {
-                    nextView = defaultSource
-                }
-            }
-
-            switchedView.current = true
-            setView(nextView || automaticView)
-
-        // return () => {
-        //     switchedView.current = false
-        // }
-
-        },
-        [animeEntry, animeEntryLoading, mediaId, serverStatus, tab, registeredEpisodeTabExtensions, registeredEpisodeTabExtensionsFetched,
-            registeredEpisodeTabExtensionIds])
+        switchedView.current = true
+        setView(resolvedInitialView.view)
+    }, [animeEntryLoading, mediaId, resolvedInitialView, setView])
 
     React.useEffect(() => {
-            if (!currentView.startsWith("episodeTab:")) return
+            if (!effectiveView.startsWith("episodeTab:")) return
             if (!serverStatus?.settings) return
 
-            const pluginId = getPluginEpisodeTabExtensionId(currentView)
+            const pluginId = getPluginEpisodeTabExtensionId(effectiveView)
             if (!pluginId) return
 
             const automaticView = getAutomaticAnimeEntryView(animeEntry, serverStatus)
@@ -227,7 +259,7 @@ export function AnimeEntryPage() {
                 setView(automaticView)
             }
         },
-        [currentView, animeEntry, serverStatus, registeredEpisodeTabExtensions, registeredEpisodeTabExtensionIds,
+        [effectiveView, animeEntry, serverStatus, registeredEpisodeTabExtensions, registeredEpisodeTabExtensionIds,
             pluginEpisodeTabs.renderedExtensionIds, pluginEpisodeTabs.selectedTab])
 
     React.useEffect(() => {
@@ -307,6 +339,9 @@ export function AnimeEntryPage() {
         return () => remove("anime-entry-navigation")
     }, [currentView, pluginEpisodeTabs.tabs, serverStatus])
 
+    const serializedMedia = React.useMemo(() => JSON.stringify(animeEntry?.media), [animeEntry?.media])
+    const serializedListData = React.useMemo(() => JSON.stringify(animeEntry?.listData), [animeEntry?.listData])
+
     if (animeEntryLoading) return <MediaEntryPageLoadingDisplay />
     if (!animeEntry) return null
 
@@ -317,98 +352,88 @@ export function AnimeEntryPage() {
     </>
 
     return (
-        <div data-anime-entry-page data-media={JSON.stringify(animeEntry.media)} data-anime-entry-list-data={JSON.stringify(animeEntry.listData)}>
+        <div data-anime-entry-page data-media={serializedMedia} data-anime-entry-list-data={serializedListData}>
             <MetaSection entry={animeEntry} details={animeDetails} detailsLoading={animeDetailsLoading} />
 
             <div
                 data-anime-entry-page-content-container
                 className={cn(
                     "px-4 md:px-8 relative z-[8]",
-                    (currentView === "onlinestream" && vc_fullscreen) && "z-[100]",
+                    (effectiveView === "onlinestream" && vc_fullscreen) && "z-[100]",
                 )}
             >
                 <PageWrapper
                     data-anime-entry-page-content
                     className={cn(
                         "relative 2xl:order-first pb-10 lg:min-h-[calc(100vh-10rem)]",
-                        (currentView === "onlinestream" && vc_fullscreen) && "z-[100]",
+                        (effectiveView === "onlinestream" && vc_fullscreen) && "z-[100]",
                     )}
                     {...ENTRY_VIEW_SHELL_TRANSITION}
                 >
                     <PluginWebviewSlot slot="before-anime-entry-episode-list" />
 
-                    <AnimatePresence mode="wait" initial={false}>
+                    {(effectiveView === "library") && <PageWrapper
+                        data-anime-entry-page-episode-list-view
+                        key="episode-list"
+                        className="relative 2xl:order-first pb-10"
+                        {...ENTRY_VIEW_TRANSITION}
+                    >
+                        <div className="h-10" />
+                        <EpisodeSection
+                            entry={animeEntry}
+                            details={animeDetails}
+                            bottomSection={null}
+                        />
+                    </PageWrapper>}
 
-                        {(currentView === "library") && <PageWrapper
-                            data-anime-entry-page-episode-list-view
-                            key="episode-list"
-                            className="relative 2xl:order-first pb-10"
-                            {...ENTRY_VIEW_TRANSITION}
-                        >
-                            <div className="h-10" />
-                            <EpisodeSection
-                                entry={animeEntry}
-                                details={animeDetails}
-                                bottomSection={bottomSection}
+                    {effectiveView === "torrentstream" &&
+                        <TorrentStreamPage
+                            key="torrent-streaming-episodes"
+                            entry={animeEntry}
+                        />}
+
+                    {effectiveView === "debridstream" &&
+                        <DebridStreamPage
+                            key="debrid-streaming-episodes"
+                            entry={animeEntry}
+                        />}
+
+                    {pluginEpisodeTabs.selectedTab && effectiveView === pluginEpisodeTabs.selectedTab.viewId && <PageWrapper
+                        data-anime-entry-page-plugin-episode-tab-view
+                        key={pluginEpisodeTabs.selectedTab.viewId}
+                        className="relative 2xl:order-first pb-10"
+                        {...ENTRY_VIEW_TRANSITION}
+                    >
+                        <PluginAnimeEntryEpisodeTabContent
+                            entry={animeEntry}
+                            tab={pluginEpisodeTabs.selectedTab}
+                            episodeCollection={pluginEpisodeTabs.selectedEpisodeCollection}
+                            onSelectEpisode={pluginEpisodeTabs.selectEpisode}
+                        />
+                    </PageWrapper>}
+
+                    {effectiveView === "onlinestream" && <PageWrapper
+                        data-anime-entry-page-online-streaming-view
+                        key="online-streaming-episodes"
+                        className={cn(
+                            "relative 2xl:order-first pb-10 lg:pt-0",
+                            (effectiveView === "onlinestream" && vc_fullscreen) && "z-[100]",
+                        )}
+                        {...ENTRY_VIEW_TRANSITION}
+                    >
+                        <div className="h-10 lg:h-0" />
+                        <div className="space-y-4" data-anime-entry-page-online-streaming-view-content>
+                            <OnlinestreamPage
+                                animeEntry={animeEntry}
+                                animeEntryLoading={animeEntryLoading}
+                                hideBackButton
                             />
-                        </PageWrapper>}
+                        </div>
+                    </PageWrapper>}
 
-                        {currentView === "torrentstream" &&
-                            <TorrentStreamPage
-                                key="torrent-streaming-episodes"
-                                entry={animeEntry}
-                                bottomSection={bottomSection}
-                            />}
-
-                        {currentView === "debridstream" &&
-                            <DebridStreamPage
-                                key="debrid-streaming-episodes"
-                                entry={animeEntry}
-                                bottomSection={bottomSection}
-                            />}
-
-                        {pluginEpisodeTabs.selectedTab && currentView === pluginEpisodeTabs.selectedTab.viewId && <PageWrapper
-                            data-anime-entry-page-plugin-episode-tab-view
-                            key={pluginEpisodeTabs.selectedTab.viewId}
-                            className="relative 2xl:order-first pb-10"
-                            {...ENTRY_VIEW_TRANSITION}
-                        >
-                            <PluginAnimeEntryEpisodeTabContent
-                                entry={animeEntry}
-                                tab={pluginEpisodeTabs.selectedTab}
-                                episodeCollection={pluginEpisodeTabs.selectedEpisodeCollection}
-                                bottomSection={bottomSection}
-                                onSelectEpisode={pluginEpisodeTabs.selectEpisode}
-                            />
-                        </PageWrapper>}
-
-                        {currentView === "onlinestream" && <PageWrapper
-                            data-anime-entry-page-online-streaming-view
-                            key="online-streaming-episodes"
-                            className={cn(
-                                "relative 2xl:order-first pb-10 lg:pt-0",
-                                (currentView === "onlinestream" && vc_fullscreen) && "z-[100]",
-                            )}
-                            {...ENTRY_VIEW_TRANSITION}
-                        >
-                            <div className="h-10 lg:h-0" />
-                            <div className="space-y-4" data-anime-entry-page-online-streaming-view-content>
-                                {/*<div*/}
-                                {/*    className="absolute right-0 top-[-0.5rem] lg:top-[-3rem]"*/}
-                                {/*    data-anime-entry-page-online-streaming-view-content-title-container*/}
-                                {/*>*/}
-                                {/*    <h2 className="text-xl lg:text-3xl flex items-center gap-3">Online streaming</h2>*/}
-                                {/*</div>*/}
-                                <OnlinestreamPage
-                                    animeEntry={animeEntry}
-                                    animeEntryLoading={animeEntryLoading}
-                                    hideBackButton
-                                />
-                                {bottomSection}
-                            </div>
-                        </PageWrapper>}
-
-                    </AnimatePresence>
+                    <div className="space-y-10 mt-10">
+                        {bottomSection}
+                    </div>
 
                     <PluginWebviewSlot slot="anime-screen-bottom" />
                 </PageWrapper>

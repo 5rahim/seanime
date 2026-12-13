@@ -4,6 +4,10 @@ import { ErrorExplainer } from "@/app/(main)/_features/error-explainer/error-exp
 import { IssueReport } from "@/app/(main)/_features/issue-report/issue-report"
 import { LibraryExplorerDrawer } from "@/app/(main)/_features/library-explorer/library-explorer-drawer"
 import { LibraryWatcher } from "@/app/(main)/_features/library-watcher/library-watcher"
+import { MagnetDropManager } from "@/app/(main)/_features/magnet-drop/magnet-drop-overlay"
+import { MkvDropManager } from "../mkv-drop/mkv-drop"
+import { mpvCore_stateAtom } from "../mpv-core/mpv-core.atoms"
+import { useAtomValue } from "jotai"
 import { MediaPreviewModal } from "@/app/(main)/_features/media/_containers/media-preview-modal"
 import { MainSidebar } from "@/app/(main)/_features/navigation/main-sidebar"
 import { GlobalPlaylistManager } from "@/app/(main)/_features/playlists/_containers/global-playlist-manager"
@@ -26,6 +30,7 @@ import { useExtensionListener } from "@/app/(main)/_listeners/extensions.listene
 import { useExternalPlayerLinkListener } from "@/app/(main)/_listeners/external-player-link.listeners"
 import { useMangaListener } from "@/app/(main)/_listeners/manga.listeners"
 import { useMiscEventListeners } from "@/app/(main)/_listeners/misc-events.listeners"
+import { useNotInterestedListener } from "@/app/(main)/_features/not-interested/use-not-interested"
 import { useSyncListener } from "@/app/(main)/_listeners/sync.listeners"
 import { useTorrentStreamListener } from "@/app/(main)/entry/_containers/torrent-stream/_lib/handle-torrent-stream"
 import { PlaybackPlayPill } from "@/app/(main)/entry/_containers/torrent-stream/playback-play-pill"
@@ -49,6 +54,7 @@ const NativePlayerLazyWrapper = React.lazy(() => import("@/app/(main)/_features/
 
 export const MainLayout = ({ children }: { children: React.ReactNode }) => {
     const serverStatus = useServerStatus()
+    const mpv = useAtomValue(mpvCore_stateAtom)
 
     return (
         <>
@@ -68,11 +74,13 @@ export const MainLayout = ({ children }: { children: React.ReactNode }) => {
             <IssueReport />
             <ErrorExplainer />
             <SeaCommand />
+            <MagnetDropManager />
+            {__isElectronDesktop__ && <MkvDropManager />}
 
             <PluginManager />
             {(__isElectronDesktop__) && (
                 <React.Suspense fallback={null}>
-                    {serverStatus?.settings?.mediaPlayer?.mpvPrismEnabled ? (
+                    {serverStatus?.settings?.mediaPlayer?.mpvPrismEnabled || mpv.active ? (
                         <MpvCoreLazyWrapper />
                     ) : (
                         <NativePlayerLazyWrapper />
@@ -120,6 +128,7 @@ function Loader() {
     useAnimeCollectionListener()
     useMiscEventListeners()
     useExtensionListener()
+    useNotInterestedListener()
     useMangaListener()
     useExternalPlayerLinkListener()
     useSyncListener()

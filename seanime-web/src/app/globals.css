@@ -1229,3 +1229,9 @@ media-preview-chapter-display {
 [data-mpv-prism-video-canvas] {
     background: #000000 !important;
 }
+
+/* Native Not Interested synergy: keep natively sorted Search grids from being re-ordered by legacy plugin CSS */
+html body [data-search-page-container][data-ni-native-managed="true"] [data-media-card-lazy-grid-item][data-index],
+html body [data-search-page-container][data-ni-native-managed="true"] [data-media-entry-card-container][data-media-type="anime"][data-media-id] {
+    order: 0 !important;
+}

@@ -1,5 +1,6 @@
 import { useMissingEpisodeCount } from "@/app/(main)/_hooks/missing-episodes-loader"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
+import { useDiscoverHref } from "@/app/(main)/discover/_lib/discover.atoms"
 import { NavigationMenu, NavigationMenuProps } from "@/components/ui/navigation-menu"
 import { usePathname } from "@/lib/navigation"
 import React, { useMemo } from "react"
@@ -15,6 +16,7 @@ export const TopMenu: React.FC<TopMenuProps> = (props) => {
     const serverStatus = useServerStatus()
 
     const pathname = usePathname()
+    const discoverHref = useDiscoverHref(serverStatus?.settings?.library?.enableManga)
 
     const missingEpisodeCount = useMissingEpisodeCount()
 
@@ -50,13 +52,13 @@ export const TopMenu: React.FC<TopMenuProps> = (props) => {
                 name: "My lists",
             },
             {
-                href: "/discover",
+                href: discoverHref,
                 icon: null,
                 isCurrent: pathname.startsWith("/discover") || pathname.startsWith("/search"),
                 name: "Discover",
             },
         ].filter(Boolean)
-    }, [pathname, missingEpisodeCount, serverStatus?.settings?.library?.enableManga])
+    }, [pathname, discoverHref, missingEpisodeCount, serverStatus?.settings?.library?.enableManga])
 
     return (
         <NavigationMenu

@@ -8,6 +8,16 @@ export const DEFAULT_HOME_ITEMS: Models_HomeItem[] = [
         schemaVersion: 1,
     },
     {
+        id: "anime-recently-watched",
+        type: "anime-recently-watched",
+        schemaVersion: 1,
+        options: {
+            layout: "carousel",
+            filter: "unfinished",
+            maxItems: 20,
+        },
+    },
+    {
         id: "anime-library",
         type: "anime-library",
         schemaVersion: 1,
@@ -24,6 +34,7 @@ export function isAnimeLibraryItemsOnly(items: Nullish<Models_HomeItem[]>) {
     for (const item of items) {
         if (![
             "anime-continue-watching",
+            "anime-recently-watched",
             "anime-library",
             "anime-continue-watching-header",
             "local-anime-library",
@@ -184,6 +195,51 @@ export const HOME_ITEMS = {
         kind: ["row", "header"],
         schemaVersion: 1,
         description: "Display a list of episodes you are currently watching.",
+    },
+    "anime-recently-watched": {
+        name: "Recently Watched",
+        kind: ["row"],
+        schemaVersion: 1,
+        description: "Display series you watched most recently, including older or paused shows.",
+        options: [
+            {
+                label: "Layout",
+                name: "layout",
+                type: "select",
+                options: [
+                    {
+                        label: "Carousel",
+                        value: "carousel",
+                    },
+                    {
+                        label: "Grid",
+                        value: "grid",
+                    },
+                ],
+            },
+            {
+                label: "Show",
+                name: "filter",
+                type: "select",
+                options: [
+                    {
+                        label: "Unfinished only",
+                        value: "unfinished",
+                    },
+                    {
+                        label: "All watched",
+                        value: "all",
+                    },
+                ],
+            },
+            {
+                label: "Max items",
+                name: "maxItems",
+                type: "number",
+                min: 1,
+                max: 50,
+            },
+        ],
     },
     "anime-continue-watching-header": {
         name: "Continue Watching Header",

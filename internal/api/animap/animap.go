@@ -8,9 +8,24 @@ import (
 	"seanime/internal/hook"
 	"seanime/internal/util/result"
 	"strconv"
+	"time"
 
 	"github.com/goccy/go-json"
 )
+
+var animapHttpClient = newAnimapHTTPClient()
+
+func newAnimapHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 64
+	transport.MaxIdleConnsPerHost = 16
+	transport.MaxConnsPerHost = 16
+	transport.IdleConnTimeout = 90 * time.Second
+	return &http.Client{
+		Transport: transport,
+		Timeout:   5 * time.Second,
+	}
+}
 
 type (
 	Anime struct {
@@ -97,7 +112,7 @@ func FetchAnimapMedia(from string, id int) (*Anime, error) {
 	request.Header.Set("X-Seanime-Version", "Seanime/"+constants.Version)
 
 	// Send an HTTP GET request
-	response, err := http.DefaultClient.Do(request)
+	response, err := animapHttpClient.Do(request)
 	if err != nil {
 		return nil, err
 	}

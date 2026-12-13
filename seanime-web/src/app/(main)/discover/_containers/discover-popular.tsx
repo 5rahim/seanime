@@ -1,6 +1,8 @@
 import { MediaEntryCard } from "@/app/(main)/_features/media/_components/media-entry-card"
 import { MediaEntryCardSkeleton } from "@/app/(main)/_features/media/_components/media-entry-card-skeleton"
 import { MediaGenreSelector } from "@/app/(main)/_features/media/_components/media-genre-selector"
+import { isNotInterestedHidden } from "@/app/(main)/_features/not-interested/not-interested"
+import { useNotInterestedState } from "@/app/(main)/_features/not-interested/use-not-interested"
 import {
     __discover_currentSeasonGenresAtom,
     __discover_pastSeasonGenresAtom,
@@ -17,6 +19,7 @@ export function DiscoverPopular() {
 
     const ref = React.useRef<HTMLDivElement>(null)
     const { data, isLoading } = useDiscoverPopularAnime(ref)
+    const notInterested = useNotInterestedState()
 
     return (
         <Carousel
@@ -31,7 +34,7 @@ export function DiscoverPopular() {
             {/*<CarouselMasks />*/}
             <CarouselDotButtons flag={data?.Page?.media} />
             <CarouselContent className="px-6" ref={ref}>
-                {!!data ? data?.Page?.media?.filter(Boolean).map(media => {
+                {!!data ? data?.Page?.media?.filter(Boolean).filter(media => !isNotInterestedHidden(notInterested, media.id)).map(media => {
                     return (
                         <MediaEntryCard
                             key={media.id}
@@ -53,6 +56,7 @@ export function DiscoverThisSeason() {
 
     const ref = React.useRef<HTMLDivElement>(null)
     const { data } = useDiscoverCurrentSeasonAnime(ref)
+    const notInterested = useNotInterestedState()
 
     const [selectedGenre, setSelectedGenre] = useAtom(__discover_currentSeasonGenresAtom)
 
@@ -84,7 +88,7 @@ export function DiscoverThisSeason() {
             {/*<CarouselMasks />*/}
             <CarouselDotButtons />
             <CarouselContent className="px-6" ref={ref}>
-                {!!data ? data?.Page?.media?.filter(Boolean)?.sort((a, b) => b.meanScore! - a.meanScore!).map(media => {
+                {!!data ? data?.Page?.media?.filter(Boolean).filter(media => !isNotInterestedHidden(notInterested, media.id)).sort((a, b) => b.meanScore! - a.meanScore!).map(media => {
                     return (
                         <MediaEntryCard
                             key={media.id}
@@ -106,6 +110,7 @@ export function DiscoverPastSeason() {
 
     const ref = React.useRef<HTMLDivElement>(null)
     const { data } = useDiscoverPastSeasonAnime(ref)
+    const notInterested = useNotInterestedState()
 
     const [selectedGenre, setSelectedGenre] = useAtom(__discover_pastSeasonGenresAtom)
 
@@ -137,7 +142,7 @@ export function DiscoverPastSeason() {
             {/*<CarouselMasks />*/}
             <CarouselDotButtons />
             <CarouselContent className="px-6" ref={ref}>
-                {!!data ? data?.Page?.media?.filter(Boolean)?.sort((a, b) => b.meanScore! - a.meanScore!).map(media => {
+                {!!data ? data?.Page?.media?.filter(Boolean).filter(media => !isNotInterestedHidden(notInterested, media.id)).sort((a, b) => b.meanScore! - a.meanScore!).map(media => {
                     return (
                         <MediaEntryCard
                             key={media.id}

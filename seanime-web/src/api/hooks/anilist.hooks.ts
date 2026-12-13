@@ -14,10 +14,13 @@ import {
     AL_BaseAnime,
     AL_ListAnime,
     AL_ListRecentAnime,
+    AL_MediaListStatus,
     AL_Stats,
     AL_StudioDetails,
     AL_StudioCatalog,
     AL_StudioSearch,
+    AL_StudioSearch_Page_Studios,
+    AL_WatchedFranchiseRelations,
     Nullish,
 } from "@/api/generated/types"
 import { getEntryPreloadStaleTime } from "@/lib/entry-preloader"
@@ -49,6 +52,16 @@ export function useGetRawAnimeCollectionTags() {
     })
 }
 
+export function useGetAnimeCollectionRelations(enabled: boolean = true) {
+    return useServerQuery<AL_WatchedFranchiseRelations>({
+        endpoint: API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.endpoint,
+        method: API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.methods[0],
+        queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.key],
+        staleTime: 5 * 60 * 1000,
+        enabled,
+    })
+}
+
 export function useRefreshAnimeCollection() {
     const queryClient = useQueryClient()
 
@@ -62,6 +75,8 @@ export function useRefreshAnimeCollection() {
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollection.key] })
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollection.key] })
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollectionTags.key] })
+            await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.key] })
+            await queryClient.invalidateQueries({ queryKey: ["ANILIST-get-custom-lists"] })
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANIME_ENTRIES.GetMissingEpisodes.key] })
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetRawAnilistMangaCollection.key] })
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetRawAnilistMangaCollectionTags.key] })
@@ -88,6 +103,7 @@ export function useEditAnilistListEntry(id: Nullish<string | number>, type: "ani
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollection.key] })
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollection.key] })
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollectionTags.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.key] })
             } else if (type === "manga") {
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetMangaEntry.key, String(id)] })
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetAnilistMangaCollection.key] })
@@ -105,7 +121,7 @@ export function useGetAnilistAnimeDetails(id: Nullish<number | string>) {
         method: API_ENDPOINTS.ANILIST.GetAnilistAnimeDetails.methods[0],
         queryKey: [API_ENDPOINTS.ANILIST.GetAnilistAnimeDetails.key, String(id)],
         enabled: !!id,
-        staleTime: getEntryPreloadStaleTime("anime", id),
+        staleTime: 5 * 60 * 1000,
     })
 }
 
@@ -124,6 +140,7 @@ export function useDeleteAnilistListEntry(id: Nullish<string | number>, type: "a
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollection.key] })
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollection.key] })
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollectionTags.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.key] })
             } else if (type === "manga") {
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetMangaEntry.key, String(id)] })
                 await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetAnilistMangaCollection.key] })
@@ -142,6 +159,7 @@ export function useAnilistListAnime(variables: AnilistListAnime_Variables, enabl
         method: API_ENDPOINTS.ANILIST.AnilistListAnime.methods[0],
         queryKey: [API_ENDPOINTS.ANILIST.AnilistListAnime.key, variables],
         data: variables,
+        staleTime: 2 * 60 * 1000,
         enabled: enabled ?? true,
     })
 }
@@ -152,6 +170,7 @@ export function useAnilistListRecentAiringAnime(variables: AnilistListRecentAiri
         method: API_ENDPOINTS.ANILIST.AnilistListRecentAiringAnime.methods[0],
         queryKey: [API_ENDPOINTS.ANILIST.AnilistListRecentAiringAnime.key, JSON.stringify(variables)],
         data: variables,
+        staleTime: 2 * 60 * 1000,
         enabled: enabled,
     })
 }
@@ -161,6 +180,7 @@ export function useGetAnilistStudioDetails(id: number) {
         endpoint: API_ENDPOINTS.ANILIST.GetAnilistStudioDetails.endpoint.replace("{id}", String(id)),
         method: API_ENDPOINTS.ANILIST.GetAnilistStudioDetails.methods[0],
         queryKey: [API_ENDPOINTS.ANILIST.GetAnilistStudioDetails.key, String(id)],
+        staleTime: 5 * 60 * 1000,
         enabled: true,
     })
 }
@@ -174,6 +194,24 @@ export function useAnilistStudioSearch(variables: AnilistStudioSearch_Variables,
         data: variables,
         staleTime: 5 * 60 * 1000,
         enabled,
+    })
+}
+
+type StudioDirectory = {
+    studios?: (AL_StudioSearch_Page_Studios & { favourites: number, animeCount: number, recent: string, mostlyChinese: boolean, mostlyAdult: boolean, popular?: { id: number, title: string }[], topScored?: { id: number, title: string }[] })[]
+    updated: string
+    building: boolean
+    completed: number
+    failed: boolean
+}
+
+export function useStudioDirectory() {
+    return useServerQuery<StudioDirectory>({
+        endpoint: "/api/v1/anilist/studio-directory",
+        method: "GET",
+        queryKey: ["anilist-studio-directory"],
+        staleTime: 60000,
+        refetchInterval: query => query.state.data?.building ? 3000 : false,
     })
 }
 
@@ -224,6 +262,56 @@ export function useToggleAnilistCacheLayerStatus() {
         mutationKey: [API_ENDPOINTS.ANILIST.ToggleAnilistCacheLayerStatus.key],
         onSuccess: async () => {
             await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnilistCacheLayerStatus.key] })
+        },
+    })
+}
+
+export type UserCustomLists = {
+    anime: string[]
+    manga: string[]
+}
+
+export type UpdateAnilistCustomLists_Variables = {
+    mediaId: number
+    customLists: string[]
+    status?: AL_MediaListStatus
+    type?: "anime" | "manga"
+}
+
+export function useGetAnilistCustomLists(enabled: boolean = true) {
+    return useServerQuery<UserCustomLists>({
+        endpoint: "/api/v1/anilist/custom-lists",
+        method: "GET",
+        queryKey: ["ANILIST-get-custom-lists"],
+        staleTime: 5 * 60 * 1000,
+        enabled,
+    })
+}
+
+export function useUpdateAnilistCustomLists(id: Nullish<string | number>, type: "anime" | "manga" = "anime") {
+    const queryClient = useQueryClient()
+
+    return useServerMutation<boolean, UpdateAnilistCustomLists_Variables>({
+        endpoint: "/api/v1/anilist/custom-lists",
+        method: "POST",
+        mutationKey: ["ANILIST-update-custom-lists", String(id)],
+        onSuccess: async () => {
+            if (type === "anime") {
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANIME_ENTRIES.GetAnimeEntry.key, String(id)] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANIME_COLLECTION.GetLibraryCollection.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollection.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollection.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetRawAnimeCollectionTags.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.ANILIST.GetAnimeCollectionRelations.key] })
+                await queryClient.invalidateQueries({ queryKey: ["ANILIST-get-custom-lists"] })
+            } else if (type === "manga") {
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetMangaEntry.key, String(id)] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetAnilistMangaCollection.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetRawAnilistMangaCollection.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetRawAnilistMangaCollectionTags.key] })
+                await queryClient.invalidateQueries({ queryKey: [API_ENDPOINTS.MANGA.GetMangaCollection.key] })
+                await queryClient.invalidateQueries({ queryKey: ["ANILIST-get-custom-lists"] })
+            }
         },
     })
 }

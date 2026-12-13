@@ -22,8 +22,8 @@ export const TextGenerateEffect = ({
                 opacity: 1,
             },
             {
-                duration: 2,
-                delay: stagger(0.2),
+                duration: 0.25,
+                delay: stagger(0.025),
             },
         )
     }, [words])

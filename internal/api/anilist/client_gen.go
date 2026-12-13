@@ -72,6 +72,7 @@ type BaseAnime struct {
 	StartDate         *BaseAnime_StartDate         "json:\"startDate,omitempty\" graphql:\"startDate\""
 	EndDate           *BaseAnime_EndDate           "json:\"endDate,omitempty\" graphql:\"endDate\""
 	NextAiringEpisode *BaseAnime_NextAiringEpisode "json:\"nextAiringEpisode,omitempty\" graphql:\"nextAiringEpisode\""
+	Relations         *BaseAnime_Relations         "json:\"relations,omitempty\" graphql:\"relations\""
 }
 
 func (t *BaseAnime) GetID() int {

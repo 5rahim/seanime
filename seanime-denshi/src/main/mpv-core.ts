@@ -1,4 +1,5 @@
 import { app, dialog, ipcMain, shell } from "electron"
+import { spawn, type ChildProcess } from "node:child_process"
 import * as fs from "node:fs"
 import * as net from "node:net"
 import * as os from "node:os"
@@ -34,6 +35,230 @@ type Shader = {
 
 let mpvCoreLogsReset = false
 let mpvPrismMain: { dispose: () => void } | null = null
+const activeSoraLyricsJobs = new Map<string, ChildProcess>()
+const cancelledSoraLyricsJobs = new Set<string>()
+
+function getSoraLyricsTempDirectory(): string {
+    return path.join(app.getPath("temp"), "seanime-soralyrics")
+}
+
+function cleanupSoraLyricsTempDirectory(): void {
+    try {
+        fs.rmSync(getSoraLyricsTempDirectory(), { recursive: true, force: true })
+    }
+    catch (error) {
+        log.warn("[SoraLyrics] Failed to clean temporary directory:", error)
+    }
+}
+
+function resolveSoraLyricsExecutable(customPath?: string): string | null {
+    const candidates: string[] = []
+    if (customPath?.trim()) {
+        candidates.push(customPath.trim())
+    }
+    if (process.env.LYRIC_MPVMERGER_EXE?.trim()) {
+        candidates.push(process.env.LYRIC_MPVMERGER_EXE.trim())
+    }
+    if (process.env.SORALYRICS_EXE?.trim()) {
+        candidates.push(process.env.SORALYRICS_EXE.trim())
+    }
+    if (process.platform === "win32") {
+        const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local")
+        candidates.push(
+            path.join(localAppData, "Programs", "Lyric-MPVmerger", "Lyric-MPVmerger.exe"),
+            path.join(process.resourcesPath || "", "Lyric-MPVmerger", "Lyric-MPVmerger.exe"),
+            path.join(path.dirname(process.execPath), "Lyric-MPVmerger", "Lyric-MPVmerger.exe"),
+            path.join(localAppData, "Programs", "SoraLyrics", "SoraLyrics.exe"),
+            path.join(process.resourcesPath || "", "SoraLyrics", "SoraLyrics.exe"),
+            path.join(path.dirname(process.execPath), "SoraLyrics", "SoraLyrics.exe"),
+        )
+    } else {
+        candidates.push(
+            path.join(os.homedir(), ".local", "bin", "Lyric-MPVmerger"),
+            "/usr/local/bin/Lyric-MPVmerger",
+            path.join(process.resourcesPath || "", "Lyric-MPVmerger", "Lyric-MPVmerger"),
+            path.join(os.homedir(), ".local", "bin", "SoraLyrics"),
+            "/usr/local/bin/SoraLyrics",
+            path.join(process.resourcesPath || "", "SoraLyrics", "SoraLyrics"),
+        )
+    }
+
+    const binaryNames = process.platform === "win32"
+        ? ["Lyric-MPVmerger.exe", "SoraLyrics.exe"]
+        : ["Lyric-MPVmerger", "SoraLyrics"]
+    for (const binaryName of binaryNames) {
+        for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+            if (dir.trim()) {
+                candidates.push(path.join(dir.trim(), binaryName))
+            }
+        }
+    }
+
+    for (const candidate of candidates) {
+        try {
+            if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+                return candidate
+            }
+        }
+        catch {
+            // ignore inaccessible candidates
+        }
+    }
+    return null
+}
+
+function killSoraLyricsProcess(child: ChildProcess): void {
+    if (child.killed || child.exitCode !== null) return
+    try {
+        if (process.platform === "win32" && child.pid) {
+            const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+                windowsHide: true,
+                stdio: "ignore",
+            })
+            killer.unref()
+        } else {
+            child.kill("SIGTERM")
+        }
+    }
+    catch {
+        // ignore termination errors
+    }
+}
+
+function cancelSoraLyricsJobs(jobId?: string): boolean {
+    if (jobId) {
+        cancelledSoraLyricsJobs.add(jobId)
+        const child = activeSoraLyricsJobs.get(jobId)
+        if (!child) return false
+        activeSoraLyricsJobs.delete(jobId)
+        killSoraLyricsProcess(child)
+        return true
+    }
+
+    let cancelledAny = false
+    for (const [id, child] of activeSoraLyricsJobs.entries()) {
+        cancelledSoraLyricsJobs.add(id)
+        killSoraLyricsProcess(child)
+        cancelledAny = true
+    }
+    activeSoraLyricsJobs.clear()
+    return cancelledAny
+}
+
+function stripSoraLyricsLuaLines(content: string): string {
+    return content
+        .split(/\r?\n/)
+        .filter(line => {
+            const lower = line.trim().toLowerCase()
+            if (lower.includes("lyric_mpvmerger.lua")) return false
+            if (lower.includes("lyric_mpvmerger-engine=")) return false
+            if (lower.includes("soralyrics.lua")) return false
+            if (lower.includes("soralyrics-engine=")) return false
+            return true
+        })
+        .join("\n")
+        .trim()
+}
+
+async function runSoraLyricsResolve(options: {
+    jobId: string
+    executablePath?: string
+    payload: Record<string, unknown>
+}): Promise<{ ok: boolean, cancelled?: boolean, result?: any, error?: string }> {
+    const jobId = String(options?.jobId || createUniqueMpvCoreFilename("job", ""))
+    const executable = resolveSoraLyricsExecutable(options?.executablePath)
+    if (!executable) {
+        return { ok: false, error: "Lyric-MPVmerger executable not found." }
+    }
+
+    const tempDir = getSoraLyricsTempDirectory()
+    fs.mkdirSync(tempDir, { recursive: true })
+    const requestFile = path.join(tempDir, createUniqueMpvCoreFilename("soralyrics-req", ".json"))
+    fs.writeFileSync(requestFile, JSON.stringify(options.payload ?? {}), "utf8")
+
+    return await new Promise(resolve => {
+        if (cancelledSoraLyricsJobs.delete(jobId)) {
+            fs.rmSync(requestFile, { force: true })
+            resolve({ ok: false, cancelled: true })
+            return
+        }
+
+        const child = spawn(executable, ["resolve", "--request", requestFile], {
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        })
+        activeSoraLyricsJobs.set(jobId, child)
+
+        const stdoutChunks: Buffer[] = []
+        const stderrChunks: Buffer[] = []
+        let stdoutBytes = 0
+        const maxBytes = 4 * 1024 * 1024
+
+        child.stdout?.on("data", (chunk: Buffer) => {
+            if (stdoutBytes < maxBytes) {
+                stdoutChunks.push(chunk)
+                stdoutBytes += chunk.length
+            }
+        })
+        child.stderr?.on("data", (chunk: Buffer) => {
+            if (stderrChunks.length < 64) {
+                stderrChunks.push(chunk)
+            }
+        })
+
+        const finish = (outcome: { ok: boolean, cancelled?: boolean, result?: any, error?: string }) => {
+            activeSoraLyricsJobs.delete(jobId)
+            cancelledSoraLyricsJobs.delete(jobId)
+            try {
+                fs.rmSync(requestFile, { force: true })
+            }
+            catch {
+                // ignore cleanup errors
+            }
+            resolve(outcome)
+        }
+
+        child.on("error", error => {
+            finish({ ok: false, error: error instanceof Error ? error.message : String(error) })
+        })
+
+        child.on("close", code => {
+            if (cancelledSoraLyricsJobs.has(jobId)) {
+                finish({ ok: false, cancelled: true })
+                return
+            }
+
+            const stdout = Buffer.concat(stdoutChunks).toString("utf8").trim()
+            const stderr = Buffer.concat(stderrChunks).toString("utf8").trim()
+            if (stdout) {
+                try {
+                    const parsed = JSON.parse(stdout)
+                    finish({ ok: true, result: parsed })
+                    return
+                }
+                catch {
+                    const firstBrace = stdout.indexOf("{")
+                    const lastBrace = stdout.lastIndexOf("}")
+                    if (firstBrace >= 0 && lastBrace > firstBrace) {
+                        try {
+                            const parsed = JSON.parse(stdout.slice(firstBrace, lastBrace + 1))
+                            finish({ ok: true, result: parsed })
+                            return
+                        }
+                        catch {
+                            // fall through to error
+                        }
+                    }
+                }
+            }
+
+            finish({
+                ok: false,
+                error: stderr || `Lyric-MPVmerger exited with code ${code ?? "unknown"}`,
+            })
+        })
+    })
+}
 
 function getMpvCoreTempDirectory(): string {
     return path.join(app.getPath("temp"), "seanime-mpvcore")
@@ -548,9 +773,11 @@ export async function initializeMpvCore(): Promise<void> {
 }
 
 export function disposeMpvCore(): void {
+    cancelSoraLyricsJobs()
     mpvPrismMain?.dispose()
     mpvPrismMain = null
     cleanupMpvCoreTempDirectory()
+    cleanupSoraLyricsTempDirectory()
 }
 
 export function registerMpvCoreIpc(settings: SettingsAccess): void {
@@ -568,21 +795,64 @@ export function registerMpvCoreIpc(settings: SettingsAccess): void {
         return target
     })
 
-    ipcMain.handle("mpvcore:write-config-file", async (_, content: string) => {
+    ipcMain.handle("mpvcore:write-config-file", async (_, content: string, options?: { stripSoraLyricsLua?: boolean }) => {
         if (typeof content !== "string") throw new Error("MPV config must be text")
 
+        const effectiveContent = options?.stripSoraLyricsLua ? stripSoraLyricsLuaLines(content) : content
         const filePath = getMpvCoreConfigFilePath()
-        if (!content.trim()) {
+        if (!effectiveContent.trim()) {
             fs.rmSync(filePath, { force: true })
             return null
         }
-        if (Buffer.byteLength(content, "utf8") > MPVCORE_MAX_CONFIG_BYTES) {
+        if (Buffer.byteLength(effectiveContent, "utf8") > MPVCORE_MAX_CONFIG_BYTES) {
             throw new Error("MPV config exceeds the 1 MiB limit")
         }
 
         fs.mkdirSync(getMpvCoreConfigDirectory(), { recursive: true })
-        fs.writeFileSync(filePath, content, "utf8")
+        fs.writeFileSync(filePath, effectiveContent, "utf8")
         return filePath
+    })
+
+    ipcMain.handle("mpvcore:soralyrics-detect", async (_, customPath?: string) => {
+        const executablePath = resolveSoraLyricsExecutable(customPath)
+        return {
+            available: Boolean(executablePath),
+            executablePath,
+        }
+    })
+
+    ipcMain.handle("mpvcore:soralyrics-resolve", async (_, options: {
+        jobId: string
+        executablePath?: string
+        payload: Record<string, unknown>
+    }) => {
+        return await runSoraLyricsResolve(options)
+    })
+
+    ipcMain.handle("mpvcore:soralyrics-cancel", async (_, jobId?: string) => {
+        return cancelSoraLyricsJobs(jobId)
+    })
+
+    ipcMain.handle("mpvcore:soralyrics-open-report", async (_, reportPath: string, customPath?: string) => {
+        if (!reportPath?.trim()) return false
+        const executable = resolveSoraLyricsExecutable(customPath)
+        if (executable) {
+            try {
+                const child = spawn(executable, ["open-report", reportPath], {
+                    windowsHide: true,
+                    detached: true,
+                    stdio: "ignore",
+                })
+                child.unref()
+                return true
+            }
+            catch (error) {
+                log.warn("[SoraLyrics] Failed to launch open-report:", error)
+            }
+        }
+        const openError = await shell.openPath(reportPath)
+        if (openError) throw new Error(openError)
+        return true
     })
 
     ipcMain.handle("mpvcore:create-screenshot-path", async () => {

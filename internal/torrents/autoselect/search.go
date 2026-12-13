@@ -187,8 +187,13 @@ func (s *AutoSelect) searchFromProvider(
 			continue
 		}
 
-		// Search loop with batch/single fallback
+		// Search loop with bidirectional batch/single fallback
 		var allTorrents []*hibiketorrent.AnimeTorrent
+		var weakBatchTorrents []*hibiketorrent.AnimeTorrent
+		triedBatch := searchOptions.Batch
+		triedSingle := !searchOptions.Batch
+		canFallbackToBatch := !media.IsMovie() && media.IsFinished() &&
+			(profile == nil || profile.BatchPreference != anime.AutoSelectPreferenceNever)
 
 		for {
 			s.logger.Debug().
@@ -210,21 +215,48 @@ func (s *AutoSelect) searchFromProvider(
 			// error
 			if err != nil {
 				lastSearchErr = err
-				if searchOptions.Batch {
+				if searchOptions.Batch && !triedSingle {
 					// Batch search failed, retry without batch
 					s.logger.Warn().Err(err).Str("provider", provider).Msg("autoselect: Batch search failed, retrying without batch")
 					searchOptions.Batch = false
+					triedSingle = true
 					continue
 				}
-				// Single search failed, break to try next resolution
+				if !searchOptions.Batch && canFallbackToBatch && !triedBatch {
+					// Single search failed, try batch as fallback
+					s.logger.Warn().Err(err).Str("provider", provider).Msg("autoselect: Single search failed, retrying with batch")
+					searchOptions.Batch = true
+					triedBatch = true
+					continue
+				}
+				// Both paths exhausted, break to try next resolution
 				break
 			}
 
 			// Handle batch results
 			if searchOptions.Batch {
-				if data == nil || !s.validateBatchResults(data.Torrents) {
+				if data == nil || len(data.Torrents) == 0 {
+					if !triedSingle {
+						s.logger.Warn().Str("provider", provider).Msg("autoselect: Batch search returned no results, retrying without batch")
+						searchOptions.Batch = false
+						triedSingle = true
+						continue
+					}
+					break
+				}
+
+				// If we already tried single episodes and got nothing, accept any batch torrents found.
+				if triedSingle {
+					s.logger.Debug().Str("provider", provider).Int("count", len(data.Torrents)).Msg("autoselect: Single-to-batch fallback found batch torrents")
+					allTorrents = append(allTorrents, data.Torrents...)
+					break
+				}
+
+				if !s.validateBatchResults(data.Torrents) {
 					s.logger.Warn().Str("provider", provider).Msg("autoselect: Batch results insufficient, retrying without batch")
+					weakBatchTorrents = append(weakBatchTorrents, data.Torrents...)
 					searchOptions.Batch = false
+					triedSingle = true
 					continue
 				}
 
@@ -248,6 +280,20 @@ func (s *AutoSelect) searchFromProvider(
 			// Single episode search results
 			if data != nil && len(data.Torrents) > 0 {
 				allTorrents = append(allTorrents, data.Torrents...)
+				break
+			}
+
+			// Single episode search returned nothing: keep any weak batch hits or fall back to batch search.
+			if len(weakBatchTorrents) > 0 {
+				s.logger.Debug().Str("provider", provider).Int("count", len(weakBatchTorrents)).Msg("autoselect: Single search empty, keeping earlier batch torrents")
+				allTorrents = append(allTorrents, weakBatchTorrents...)
+				break
+			}
+			if canFallbackToBatch && !triedBatch {
+				s.logger.Debug().Str("provider", provider).Msg("autoselect: Single search returned no results, retrying with batch")
+				searchOptions.Batch = true
+				triedBatch = true
+				continue
 			}
 			break
 		}
@@ -278,10 +324,35 @@ func (s *AutoSelect) searchAnime(ctx context.Context, opts itorrent.AnimeSearchO
 	return s.torrentRepository.SearchAnime(ctx, opts)
 }
 
+// isSimultaneousBatchRelease returns true for full-season drops (e.g. Netflix/ONA releases)
+// where all episodes release on the same day or within 48 hours.
+func isSimultaneousBatchRelease(media *anilist.CompleteAnime) bool {
+	if media == nil || media.IsMovie() || !media.IsFinished() || media.GetTotalEpisodeCount() <= 1 {
+		return false
+	}
+	startDate := media.GetStartDate()
+	endDate := media.GetEndDate()
+	if startDate == nil || startDate.GetYear() == nil || startDate.GetMonth() == nil || startDate.GetDay() == nil {
+		return false
+	}
+	if endDate == nil || endDate.GetYear() == nil || endDate.GetMonth() == nil || endDate.GetDay() == nil {
+		return false
+	}
+	startTime := time.Date(*startDate.GetYear(), time.Month(*startDate.GetMonth()), *startDate.GetDay(), 0, 0, 0, 0, time.UTC)
+	endTime := time.Date(*endDate.GetYear(), time.Month(*endDate.GetMonth()), *endDate.GetDay(), 0, 0, 0, 0, time.UTC)
+	diff := endTime.Sub(startTime)
+	return diff >= 0 && diff <= 48*time.Hour
+}
+
 // shouldSearchBatch determines if we should initially attempt to search for batches.
 func (s *AutoSelect) shouldSearchBatch(media *anilist.CompleteAnime) bool {
 	if media.IsMovie() || !media.IsFinished() {
 		return false
+	}
+
+	// Simultaneous full-season drops (e.g. Netflix ONA releases) ship as batches immediately.
+	if isSimultaneousBatchRelease(media) {
+		return true
 	}
 
 	// Check if 2 weeks have passed since the anime ended

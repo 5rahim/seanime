@@ -226,24 +226,7 @@ export const Carousel = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HT
         let cooldownTimeout: any = null
         let lastDirection = 0
 
-        const handleWheel = (e: WheelEvent) => {
-            const isVertical = orientation === "vertical"
-            let isScrollIntent = false
-            let delta = 0
-
-            if (isVertical) {
-                isScrollIntent = Math.abs(e.deltaY) > Math.abs(e.deltaX) && !e.altKey
-                delta = e.deltaY
-            } else {
-                isScrollIntent = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.altKey
-                delta = e.deltaX !== 0 ? e.deltaX : (e.altKey ? e.deltaY : 0)
-            }
-
-            if (!isScrollIntent || delta === 0) return
-
-            // Prevent default behavior to prevent page scroll/navigation
-            e.preventDefault()
-
+        const step = (delta: number) => {
             // Reset cooldown if direction changed
             const direction = Math.sign(delta)
             if (direction !== lastDirection) {
@@ -275,10 +258,72 @@ export const Carousel = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HT
             }
         }
 
-        container.addEventListener("wheel", handleWheel, { passive: false })
+        // IMPORTANT: a non-passive wheel listener forces Chromium to wait for the main thread before
+        // it can scroll on every wheel tick. Because carousels cover most of the Home page, that makes
+        // vertical page scrolling stutter. So horizontal carousels only use a passive listener
+        // (horizontal trackpad / tilt-wheel gestures), and the non-passive listener needed for
+        // Alt+wheel is attached only while Alt is held.
+        if (orientation === "vertical") {
+            const handleVerticalWheel = (e: WheelEvent) => {
+                const isScrollIntent = Math.abs(e.deltaY) > Math.abs(e.deltaX) && !e.altKey
+                if (!isScrollIntent || e.deltaY === 0) return
+                // Prevent default behavior to prevent page scroll/navigation
+                e.preventDefault()
+                step(e.deltaY)
+            }
+
+            container.addEventListener("wheel", handleVerticalWheel, { passive: false })
+
+            return () => {
+                container.removeEventListener("wheel", handleVerticalWheel)
+                if (cooldownTimeout) clearTimeout(cooldownTimeout)
+            }
+        }
+
+        const handlePassiveWheel = (e: WheelEvent) => {
+            if (e.altKey) return
+            if (e.deltaX !== 0 && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+                step(e.deltaX)
+            }
+        }
+
+        const handleAltWheel = (e: WheelEvent) => {
+            if (!e.altKey) return
+            const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY
+            if (delta === 0) return
+            e.preventDefault()
+            step(delta)
+        }
+
+        let altAttached = false
+        const attachAlt = () => {
+            if (altAttached) return
+            altAttached = true
+            container.addEventListener("wheel", handleAltWheel, { passive: false })
+        }
+        const detachAlt = () => {
+            if (!altAttached) return
+            altAttached = false
+            container.removeEventListener("wheel", handleAltWheel)
+        }
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Alt") attachAlt()
+        }
+        const onKeyUp = (e: KeyboardEvent) => {
+            if (e.key === "Alt") detachAlt()
+        }
+
+        container.addEventListener("wheel", handlePassiveWheel, { passive: true })
+        window.addEventListener("keydown", onKeyDown)
+        window.addEventListener("keyup", onKeyUp)
+        window.addEventListener("blur", detachAlt)
 
         return () => {
-            container.removeEventListener("wheel", handleWheel)
+            container.removeEventListener("wheel", handlePassiveWheel)
+            window.removeEventListener("keydown", onKeyDown)
+            window.removeEventListener("keyup", onKeyUp)
+            window.removeEventListener("blur", detachAlt)
+            detachAlt()
             if (cooldownTimeout) clearTimeout(cooldownTimeout)
         }
     }, [api, orientation])

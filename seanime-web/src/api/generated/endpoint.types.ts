@@ -135,6 +135,7 @@ export type AnilistListAnime_Variables = {
     formats?: Array<AL_MediaFormat>
     studioId?: number
     mainStudioOnly?: boolean
+    includeRelations?: boolean
 }
 
 /**

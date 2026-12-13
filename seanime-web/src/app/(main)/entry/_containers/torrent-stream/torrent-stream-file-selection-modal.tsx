@@ -42,6 +42,15 @@ export function TorrentstreamFileSelectionModal({ entry }: { entry: Anime_Entry 
     function onStream(fileIndex: number) {
         if (fileIndex == -1 || !selectedTorrent || !torrentSearchStreamEpisode || !torrentSearchStreamEpisode.aniDBEpisode) return
 
+        // Auto-flag multi-video torrents as batches so autoplay and previous-torrent reuse work
+        // even when the tracker search didn't mark isBatch=true (e.g. Netflix drops or manual magnets).
+        const videoCount = (filePreviews ?? []).filter(n =>
+            n.episodeNumber > 0 || /\.(mkv|mp4|webm|avi|mov|m4v|ts|m2ts|wmv|flv|ogm|ogv)$/i.test(n.path || n.displayPath || ""),
+        ).length
+        const effectiveTorrent: HibikeTorrent_AnimeTorrent = (videoCount > 1 && !selectedTorrent.isBatch)
+            ? { ...selectedTorrent, isBatch: true }
+            : selectedTorrent
+
         // save to autoplay
         const batchFiles: HibikeTorrent_BatchEpisodeFiles = {
             current: fileIndex,
@@ -55,11 +64,11 @@ export function TorrentstreamFileSelectionModal({ entry }: { entry: Anime_Entry 
             currentAniDBEpisode: torrentSearchStreamEpisode.aniDBEpisode,
         }
         log.info("Saving torrent for auto play", { batchFiles })
-        setAutoPlayTorrent(selectedTorrent, entry, batchFiles)
+        setAutoPlayTorrent(effectiveTorrent, entry, batchFiles)
 
         // start stream
         handleStreamSelection({
-            torrent: selectedTorrent,
+            torrent: effectiveTorrent,
             mediaId: entry.mediaId,
             aniDBEpisode: torrentSearchStreamEpisode.aniDBEpisode,
             episodeNumber: torrentSearchStreamEpisode.episodeNumber,

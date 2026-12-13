@@ -31,7 +31,8 @@ export function useGetOnlineStreamEpisodeList(id: Nullish<string | number>, prov
         },
         enabled: !!id,
         muteError: true,
-        gcTime: 0,
+        staleTime: 2 * 60 * 1000,
+        gcTime: 10 * 60 * 1000,
     })
 }
 
@@ -54,7 +55,8 @@ export function useGetOnlineStreamEpisodeSource(id: Nullish<string | number>,
         },
         enabled: enabled && !!provider,
         muteError: true,
-        gcTime: 0,
+        staleTime: 2 * 60 * 1000,
+        gcTime: 10 * 60 * 1000,
     })
 }
 

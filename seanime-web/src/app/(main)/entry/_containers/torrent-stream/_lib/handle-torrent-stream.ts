@@ -153,22 +153,12 @@ export function useTorrentStreamListener() {
                     if (currentPlaylist && nextPlaylistEpisode) {
                         const episode = nextPlaylistEpisode.episode
                         if (!episode) return
-                        if (torrentStream_currentSessionAutoSelect) {
-                            logger("TORRENT STREAM LISTENER").info("Auto select is enabled, preparing next stream with auto select")
-                            handleAutoSelectStream({
-                                mediaId: episode.baseAnime?.id!,
-                                episodeNumber: episode.episodeNumber!,
-                                aniDBEpisode: episode.aniDBEpisode!,
-                                preload: true,
-                            })
-                            return
-                        } else if (
+                        if (
                             autoPlayTorrent?.torrent?.isBatch &&
-                            torrentStream_autoSelectFile &&
                             autoPlayTorrent.entry.mediaId === episode.baseAnime?.id
                         ) {
                             logger("TORRENT STREAM LISTENER")
-                                .info("Previous selection matches, preparing next stream by auto-selecting file for torrent stream")
+                                .info("Previous batch matches, preparing next stream from saved batch")
                             const batchParams = getBatchSelectionParams(autoPlayTorrent.batchFiles, episode.episodeNumber!, episode.aniDBEpisode!)
                             handleStreamSelection({
                                 mediaId: episode.baseAnime?.id!,
@@ -177,6 +167,15 @@ export function useTorrentStreamListener() {
                                 torrent: autoPlayTorrent.torrent,
                                 chosenFileIndex: batchParams.fileIndex,
                                 batchEpisodeFiles: batchParams.batchEpisodeFiles,
+                                preload: true,
+                            })
+                            return
+                        } else if (torrentStream_currentSessionAutoSelect) {
+                            logger("TORRENT STREAM LISTENER").info("Auto select is enabled, preparing next stream with auto select")
+                            handleAutoSelectStream({
+                                mediaId: episode.baseAnime?.id!,
+                                episodeNumber: episode.episodeNumber!,
+                                aniDBEpisode: episode.aniDBEpisode!,
                                 preload: true,
                             })
                             return
