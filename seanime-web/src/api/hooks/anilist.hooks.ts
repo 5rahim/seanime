@@ -288,6 +288,21 @@ export function useGetAnilistCustomLists(enabled: boolean = true) {
     })
 }
 
+export function useCreateAnilistCustomList() {
+    const queryClient = useQueryClient()
+    return useServerMutation<UserCustomLists, { name: string }>({
+        endpoint: "/api/v1/anilist/custom-lists/create",
+        method: "POST",
+        mutationKey: ["ANILIST-create-custom-list"],
+        onSuccess: async lists => {
+            // An in-flight GET may still contain the old names. Empty lists only exist in viewer settings.
+            const queryKey = ["ANILIST-get-custom-lists"]
+            await queryClient.cancelQueries({ queryKey })
+            queryClient.setQueryData(queryKey, lists)
+        },
+    })
+}
+
 export function useUpdateAnilistCustomLists(id: Nullish<string | number>, type: "anime" | "manga" = "anime") {
     const queryClient = useQueryClient()
 

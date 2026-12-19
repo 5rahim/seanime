@@ -28,6 +28,16 @@ query GetViewerCustomLists {
 	}
 }`
 
+const createAnimeCustomListMutation = `
+mutation CreateAnimeCustomList($lists: [String]!) {
+    Viewer: UpdateUser(animeListOptions: { customLists: $lists }) {
+        mediaListOptions {
+            animeList { customLists }
+            mangaList { customLists }
+        }
+    }
+}`
+
 const saveMediaListCustomListsMutation = `
 mutation SaveMediaListCustomLists($mediaId: Int, $customLists: [String], $status: MediaListStatus) {
 	SaveMediaListEntry(mediaId: $mediaId, customLists: $customLists, status: $status) {
@@ -95,42 +105,71 @@ func buildSaveCustomListsRequestBody(mediaID int, customLists []string, status *
 // GetViewerCustomLists fetches all configured anime and manga custom list names for the authenticated user,
 // including lists that currently contain zero entries.
 func GetViewerCustomLists(client AnilistClient, logger *zerolog.Logger, token string) (*UserCustomLists, error) {
+	return queryViewerLists(client, logger, token, getViewerCustomListsQuery, nil)
+}
+
+func queryViewerLists(client AnilistClient, logger *zerolog.Logger, token, query string, variables map[string]any) (*UserCustomLists, error) {
 	if client == nil {
 		return nil, errors.New("anilist client is nil")
 	}
-
-	reqBody, err := json.Marshal(map[string]interface{}{
-		"query": getViewerCustomListsQuery,
-	})
+	body := map[string]any{"query": query}
+	if variables != nil {
+		body["variables"] = variables
+	}
+	reqBody, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-
 	data, err := client.CustomQuery(reqBody, logger, token)
 	if err != nil {
 		return nil, err
 	}
-
 	var parsed viewerCustomListsData
 	if err := decodeCustomQueryData(data, &parsed); err != nil {
 		return nil, err
 	}
-
-	ret := &UserCustomLists{
-		Anime: []string{},
-		Manga: []string{},
+	if parsed.Viewer == nil || parsed.Viewer.MediaListOptions == nil {
+		return nil, errors.New("AniList did not return your list settings")
 	}
+	options := parsed.Viewer.MediaListOptions
+	if options.AnimeList == nil || options.AnimeList.CustomLists == nil {
+		return nil, errors.New("AniList did not return your anime custom lists")
+	}
+	lists := &UserCustomLists{Anime: options.AnimeList.CustomLists, Manga: []string{}}
+	if options.MangaList != nil {
+		lists.Manga = normalizeCustomLists(options.MangaList.CustomLists)
+	}
+	return lists, nil
+}
 
-	if parsed.Viewer != nil && parsed.Viewer.MediaListOptions != nil {
-		if parsed.Viewer.MediaListOptions.AnimeList != nil {
-			ret.Anime = normalizeCustomLists(parsed.Viewer.MediaListOptions.AnimeList.CustomLists)
-		}
-		if parsed.Viewer.MediaListOptions.MangaList != nil {
-			ret.Manga = normalizeCustomLists(parsed.Viewer.MediaListOptions.MangaList.CustomLists)
+// CreateAnimeCustomList appends to the live settings because UpdateUser replaces the entire
+// array. Keep existing names verbatim, including empty lists absent from the collection.
+func CreateAnimeCustomList(client AnilistClient, logger *zerolog.Logger, token, name string) (*UserCustomLists, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, errors.New("Enter a custom list name")
+	}
+	current, err := GetViewerCustomLists(client, logger, token)
+	if err != nil {
+		return nil, err
+	}
+	for _, existing := range current.Anime {
+		if strings.EqualFold(strings.TrimSpace(existing), name) {
+			return nil, errors.New("A custom list with that name already exists")
 		}
 	}
-
-	return ret, nil
+	saved, err := queryViewerLists(client, logger, token, createAnimeCustomListMutation, map[string]any{
+		"lists": append(current.Anime, name),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, list := range saved.Anime {
+		if list == name {
+			return saved, nil
+		}
+	}
+	return nil, errors.New("AniList did not confirm the new custom list")
 }
 
 // MergeCustomListNames combines viewer custom list names with any custom lists present in collection,

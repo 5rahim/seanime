@@ -220,6 +220,7 @@ func InitRoutes(app *core.App, e *echo.Echo) {
 
 	v1Anilist.GET("/custom-lists", h.HandleGetAnilistCustomLists)
 	v1Anilist.POST("/custom-lists", h.HandleUpdateAnilistCustomLists)
+	v1Anilist.POST("/custom-lists/create", h.HandleCreateAnilistCustomList)
 
 	v1Anilist.POST("/list-anime", h.HandleAnilistListAnime)
 

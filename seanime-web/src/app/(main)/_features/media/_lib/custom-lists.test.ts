@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
     buildCustomListsMutationPayload,
     getMediaCustomLists,
+    hasCustomListName,
     mergeCustomListNames,
     toggleCustomListName,
 } from "./custom-lists"
@@ -23,6 +24,12 @@ function makeCollection(lists: Array<{ name: string; isCustomList: boolean; medi
 }
 
 describe("custom-lists helpers", () => {
+    it("checks duplicate names without changing their capitalization", () => {
+        expect(hasCustomListName(["Backlog"], "  BACKLOG  ")).toBe(true)
+        expect(hasCustomListName(["Backlog"], "Backlog 2")).toBe(false)
+        expect(hasCustomListName([], "First list")).toBe(false)
+    })
+
     it("getMediaCustomLists finds all custom lists for mediaId and ignores standard lists", () => {
         const collection = makeCollection([
             { name: "Watching", isCustomList: false, mediaIds: [101] },

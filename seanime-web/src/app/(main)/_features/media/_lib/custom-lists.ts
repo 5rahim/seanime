@@ -94,3 +94,8 @@ export function buildCustomListsMutationPayload(params: {
         },
     }
 }
+
+export function hasCustomListName(lists: string[], name: string): boolean {
+    const normalized = name.trim().toLowerCase()
+    return lists.some(list => list.trim().toLowerCase() === normalized)
+}

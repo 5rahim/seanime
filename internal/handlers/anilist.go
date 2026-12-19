@@ -8,6 +8,7 @@ import (
 	"seanime/internal/util/result"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -185,7 +186,15 @@ func (h *Handler) HandleEditAnilistListEntry(c echo.Context) error {
 	return h.RespondWithData(c, true)
 }
 
-var viewerCustomListsCache atomic.Pointer[anilist.UserCustomLists]
+type viewerListCacheEntry struct {
+	username string
+	lists    *anilist.UserCustomLists
+}
+
+var viewerCustomListsCache atomic.Pointer[viewerListCacheEntry]
+
+// Serialize reads and read-modify-writes so a concurrent create or stale GET cannot overwrite a new list.
+var viewerCustomListsMu sync.Mutex
 
 // HandleGetAnilistCustomLists
 //
@@ -207,8 +216,11 @@ func (h *Handler) HandleGetAnilistCustomLists(c echo.Context) error {
 		})
 	}
 
+	viewerCustomListsMu.Lock()
+	defer viewerCustomListsMu.Unlock()
+	username := h.App.GetUsername()
 	cached := viewerCustomListsCache.Load()
-	if cached == nil {
+	if cached == nil || cached.username != username {
 		lists, err := anilist.GetViewerCustomLists(
 			h.App.AnilistPlatformRef.Get().GetAnilistClient(),
 			h.App.Logger,
@@ -217,10 +229,38 @@ func (h *Handler) HandleGetAnilistCustomLists(c echo.Context) error {
 		if err != nil {
 			return h.RespondWithError(c, err)
 		}
-		viewerCustomListsCache.Store(lists)
-		cached = lists
+		cached = &viewerListCacheEntry{username: username, lists: lists}
+		viewerCustomListsCache.Store(cached)
 	}
+	return h.respondCustomLists(c, cached.lists)
+}
 
+// HandleCreateAnilistCustomList creates an empty anime list without changing any entry.
+func (h *Handler) HandleCreateAnilistCustomList(c echo.Context) error {
+	var p struct {
+		Name string `json:"name"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return h.RespondWithError(c, err)
+	}
+	viewerCustomListsMu.Lock()
+	defer viewerCustomListsMu.Unlock()
+	user := h.App.GetUser()
+	token := h.App.GetUserAnilistToken()
+	if user == nil || user.IsSimulated || token == "" {
+		return h.RespondWithError(c, errors.New("AniList account required to create custom lists"))
+	}
+	username := h.App.GetUsername()
+	lists, err := anilist.CreateAnimeCustomList(h.App.AnilistPlatformRef.Get().GetAnilistClient(), h.App.Logger, token, p.Name)
+	if err != nil {
+		viewerCustomListsCache.Store(nil)
+		return h.RespondWithError(c, err)
+	}
+	viewerCustomListsCache.Store(&viewerListCacheEntry{username: username, lists: lists})
+	return h.respondCustomLists(c, lists)
+}
+
+func (h *Handler) respondCustomLists(c echo.Context, cached *anilist.UserCustomLists) error {
 	rawCollection, _ := h.App.GetRawAnimeCollection(false)
 	mergedAnime := anilist.MergeCustomListNames(cached.Anime, rawCollection)
 	mangaLists := make([]string, len(cached.Manga))
