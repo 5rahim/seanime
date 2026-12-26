@@ -2,13 +2,46 @@ package mediastream
 
 import (
 	"errors"
+	"net/http"
 	"net/url"
-	"path/filepath"
+	"os"
 	"seanime/internal/events"
 	"seanime/internal/mediastream/videofile"
+	"strings"
 
 	"github.com/labstack/echo/v4"
 )
+
+func serveCacheFile(c echo.Context, baseDir string, rawPath string) error {
+	name, err := url.PathUnescape(rawPath)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid file path")
+	}
+
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") || strings.ContainsRune(name, 0) {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid file path")
+	}
+
+	root, err := os.OpenRoot(baseDir)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	defer root.Close()
+
+	f, err := root.Open(name)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return echo.ErrNotFound
+	}
+
+	http.ServeContent(c.Response(), c.Request(), info.Name(), info.ModTime(), f)
+	return nil
+}
 
 func (r *Repository) ServeEchoExtractedSubtitles(c echo.Context) error {
 
@@ -39,7 +72,7 @@ func (r *Repository) ServeEchoExtractedSubtitles(c echo.Context) error {
 
 	r.logger.Trace().Msgf("mediastream: Serving subtitles from %s", retPath)
 
-	return c.File(filepath.Join(retPath, subFilePath))
+	return serveCacheFile(c, retPath, subFilePath)
 }
 
 func (r *Repository) ServeEchoExtractedAttachments(c echo.Context) error {
@@ -68,7 +101,5 @@ func (r *Repository) ServeEchoExtractedAttachments(c echo.Context) error {
 		return errors.New("could not find subtitles")
 	}
 
-	subFilePath, _ = url.PathUnescape(subFilePath)
-
-	return c.File(filepath.Join(retPath, subFilePath))
+	return serveCacheFile(c, retPath, subFilePath)
 }
