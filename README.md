@@ -36,6 +36,9 @@
 Leave a star if you like the project! ⭐️
 </h5>
 
+> [!NOTE]
+> **Seanime is in maintenance mode.** Development focus has moved to [Caye](https://usecaye.com). New features won't be added but critical bugs will still be fixed. Expect slower releases and replies.
+
 ## About
 
 Seanime is a **media server** with a **web interface** and **desktop app** for managing your local library, streaming anime and reading manga.

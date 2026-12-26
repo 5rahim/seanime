@@ -184,6 +184,9 @@ func (lc *LibraryCollection) hydrateCollectionLists(
 	for _, list := range aniLists {
 		entries := list.GetEntries()
 		for _, entry := range entries {
+			if entry.GetMedia() == nil {
+				continue
+			}
 			foundIds = append(foundIds, entry.Media.ID)
 		}
 	}
@@ -207,7 +210,7 @@ func (lc *LibraryCollection) hydrateCollectionLists(
 			p2 := pool.NewWithResults[*LibraryCollectionEntry]()
 			for _, entry := range entries {
 				p2.Go(func() *LibraryCollectionEntry {
-					if slices.Contains(mIds, entry.Media.ID) {
+					if entry.GetMedia() != nil && slices.Contains(mIds, entry.Media.ID) {
 
 						entryLfs, _ := groupedLfs[entry.Media.ID]
 						libraryData, _ := NewEntryLibraryData(&NewEntryLibraryDataOptions{

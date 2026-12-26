@@ -15,7 +15,7 @@ func (ac *MangaCollection) GetListEntryFromMangaId(id int) (*MangaListEntry, boo
 			continue
 		}
 		for _, e := range l.Entries {
-			if e.Media.ID == id {
+			if e.GetMedia() != nil && e.Media.ID == id {
 				entry = e
 				break
 			}

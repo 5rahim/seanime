@@ -216,3 +216,21 @@ func findOptionalCollectionListByStatus(libraryCollection *anime.LibraryCollecti
 	}
 	return nil
 }
+
+func TestNewLibraryCollectionSkipsEntriesWithoutMedia(t *testing.T) {
+	h := newAnimeTestWrapper(t)
+	list := h.animeCollection.MediaListCollection.Lists[0]
+	list.Entries = append([]*anilist.AnimeListEntry{nil, {ID: 1}}, list.Entries...)
+
+	require.NotPanics(t, func() {
+		h.animeCollection.GetListEntryFromAnimeId(154587)
+		h.animeCollection.FindAnime(154587)
+		require.NotContains(t, h.animeCollection.GetAllAnime(), (*anilist.BaseAnime)(nil))
+	})
+	require.NotNil(t, h.newLibraryCollection(t, anime.NewTestLocalFiles(anime.TestLocalFileGroup{
+		LibraryPath:      "/Anime",
+		FilePathTemplate: "/Anime/Sousou no Frieren/[SubsPlease] Sousou no Frieren - %ep.mkv",
+		MediaID:          154587,
+		Episodes:         []anime.TestLocalFileEpisode{{Episode: 1, AniDBEpisode: "1", Type: anime.LocalFileTypeMain}},
+	})))
+}
