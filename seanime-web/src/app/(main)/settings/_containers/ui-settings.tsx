@@ -1,3 +1,4 @@
+import { EpisodeDisplayModeSelect } from "@/app/(main)/entry/_components/episode-display-mode-select"
 import { useOpenInExplorer } from "@/api/hooks/explorer.hooks"
 import { useUpdateTheme } from "@/api/hooks/theme.hooks"
 import { useCustomCSS } from "@/components/shared/custom-css-provider"
@@ -9,6 +10,7 @@ import { RadioGroup } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ANIME_COLLECTION_SORTING_OPTIONS, CONTINUE_WATCHING_SORTING_OPTIONS, MANGA_COLLECTION_SORTING_OPTIONS } from "@/lib/helpers/filtering"
+import { episodeDisplayModeAtom } from "@/lib/episode-display-mode-settings"
 import { __navigationPreloadModeAtom, NavigationPreloadMode } from "@/lib/navigation-preload-settings"
 import { THEME_COLOR_BANK } from "@/lib/theme/theme-bank"
 import {
@@ -326,6 +328,7 @@ export function UISettings() {
 
     const { mutate, isPending } = useUpdateTheme()
     // const [fixBorderRenderingArtifacts, setFixBorerRenderingArtifacts] = useAtom(__ui_fixBorderRenderingArtifacts)
+    const [episodeDisplayMode, setEpisodeDisplayMode] = useAtom(episodeDisplayModeAtom)
     const [navigationPreloadMode, setNavigationPreloadMode] = useAtom(__navigationPreloadModeAtom)
     const [enableLivePreview, setEnableLivePreview] = useState(false)
     const isSimulatedUser = useIsSimulatedUser()
@@ -579,6 +582,12 @@ export function UISettings() {
                         <TabsContent value="main" className={tabContentClass} data-settings-ui-panel-general>
 
                             <SettingsCard title="Sorting">
+                                <EpisodeDisplayModeSelect
+                                    mode={episodeDisplayMode}
+                                    onChange={mode => {
+                                        if (mode) setEpisodeDisplayMode(mode)
+                                    }}
+                                />
 
                                 {!serverStatus?.settings?.library?.enableWatchContinuity && (
                                     f.watch("continueWatchingDefaultSorting").includes("LAST_WATCHED") ||

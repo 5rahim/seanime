@@ -7,19 +7,24 @@ import {
     __torrentSearch_selectionAtom,
     __torrentSearch_selectionEpisodeAtom,
 } from "@/app/(main)/entry/_containers/torrent-search/torrent-search-drawer"
+import { EpisodeDisplayMode, getDisplayedEpisodes } from "@/lib/episode-display-mode"
 import { useSetAtom } from "jotai"
 import React, { startTransition } from "react"
 import { BiCalendarAlt, BiDownload } from "react-icons/bi"
 import { EpisodeItemInfoModalButton } from "./episode-item"
 
-export function UndownloadedEpisodeList({ downloadInfo, media, watchedProgress, maxCol }: {
+export function UndownloadedEpisodeList({ downloadInfo, media, watchedProgress, maxCol, displayMode }: {
     downloadInfo: Anime_EntryDownloadInfo | undefined,
     media: AL_BaseAnime
     watchedProgress?: number
     maxCol?: number
+    displayMode: EpisodeDisplayMode
 }) {
 
-    const episodes = downloadInfo?.episodesToDownload
+    const episodes = React.useMemo(() => {
+        const sorted = [...downloadInfo?.episodesToDownload ?? []].sort((a, b) => a.episodeNumber - b.episodeNumber)
+        return getDisplayedEpisodes(sorted, displayMode, watchedProgress, item => item.episode)
+    }, [downloadInfo?.episodesToDownload, displayMode, watchedProgress])
 
     const setTorrentSearchIsOpen = useSetAtom(__torrentSearch_selectionAtom)
     const setTorrentSearchEpisode = useSetAtom(__torrentSearch_selectionEpisodeAtom)
@@ -31,7 +36,8 @@ export function UndownloadedEpisodeList({ downloadInfo, media, watchedProgress, 
             : "You have not watched nor downloaded the following:") :
         "The following episodes are not in your library:"
 
-    if (!episodes?.length) return null
+    if (!downloadInfo?.episodesToDownload?.length) return null
+    if (!episodes.length) return <p className="text-[--muted]">No unwatched episodes outside your local files.</p>
 
     return (
         <div className="space-y-4" data-undownloaded-episode-list>
@@ -39,7 +45,7 @@ export function UndownloadedEpisodeList({ downloadInfo, media, watchedProgress, 
                 {text}
             </p>
             <EpisodeListGrid maxCol={maxCol}>
-                {episodes?.sort((a, b) => a.episodeNumber - b.episodeNumber).slice(0, 28).map((ep, idx) => {
+                {episodes.slice(0, 28).map((ep, idx) => {
                     if (!ep.episode) return null
                     const episode = ep.episode
                     return (

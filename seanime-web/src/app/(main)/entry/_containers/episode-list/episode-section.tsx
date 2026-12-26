@@ -4,6 +4,7 @@ import { EpisodeCard } from "@/app/(main)/_features/anime/_components/episode-ca
 
 import { useSeaCommandInject } from "@/app/(main)/_features/sea-command/use-inject"
 import { useServerStatus } from "@/app/(main)/_hooks/use-server-status"
+import { EpisodeDisplayModeSelect, useEpisodeDisplayMode } from "@/app/(main)/entry/_components/episode-display-mode-select"
 import { EpisodeListGrid, EpisodeListPaginatedGrid } from "@/app/(main)/entry/_components/episode-list-grid"
 import { useAnimeEntryPageView } from "@/app/(main)/entry/_containers/anime-entry-page"
 import { EpisodeItem } from "@/app/(main)/entry/_containers/episode-list/episode-item"
@@ -15,6 +16,7 @@ import { Alert } from "@/components/ui/alert"
 import { AppLayoutStack } from "@/components/ui/app-layout"
 import { Carousel, CarouselContent, CarouselDotButtons, CarouselItem } from "@/components/ui/carousel"
 import { ContextMenuItem } from "@/components/ui/context-menu"
+import { getDisplayedEpisodes, isEpisodeWatched } from "@/lib/episode-display-mode"
 import { useThemeSettings } from "@/lib/theme/theme-hooks"
 import React from "react"
 import { IoLibrarySharp } from "react-icons/io5"
@@ -41,6 +43,14 @@ export function EpisodeSection({ entry, details, bottomSection, hideCarousel, ma
         specialEpisodes,
         ncEpisodes,
     } = useHandleEpisodeSection({ entry })
+
+    const displayMode = useEpisodeDisplayMode(entry.mediaId)
+    const watchedProgress = entry.listData?.progress
+    const visibleEpisodes = React.useMemo(
+        () => getDisplayedEpisodes(mainEpisodes, displayMode.mode, watchedProgress),
+        [mainEpisodes, displayMode.mode, watchedProgress],
+    )
+    const displayModeSelect = <EpisodeDisplayModeSelect {...displayMode} />
 
     const { playMediaFile, isUsingNativePlayer } = useHandlePlayMedia()
 
@@ -112,7 +122,9 @@ export function EpisodeSection({ entry, details, bottomSection, hideCarousel, ma
                     : "your"} library</h4>
                 : <h5 className="text-yellow-50">Not yet released</h5>}
             <div className="overflow-y-auto pt-4 lg:pt-0 space-y-10 overflow-x-hidden">
+                {!entry._isNakamaEntry && !!entry.downloadInfo?.episodesToDownload?.length && displayModeSelect}
                 {!entry._isNakamaEntry && <UndownloadedEpisodeList
+                    displayMode={displayMode.mode}
                     downloadInfo={entry.downloadInfo}
                     media={media}
                     watchedProgress={entry.listData?.progress}
@@ -202,30 +214,37 @@ export function EpisodeSection({ entry, details, bottomSection, hideCarousel, ma
 
 
                 <div className="space-y-10" data-episode-list-stack>
+                    {(mainEpisodes.length > 0 || (!serverStatus?.isOffline && !entry._isNakamaEntry &&
+                        !!entry.downloadInfo?.episodesToDownload?.length)) && displayModeSelect}
+                    {mainEpisodes.length > 0 && visibleEpisodes.length === 0 && (
+                        <p className="text-[--muted]">No unwatched episodes in your local files.</p>
+                    )}
                     <EpisodeListPaginatedGrid
                         maxCol={maxCol}
-                        length={mainEpisodes.length}
+                        key={displayMode.mode}
+                        length={visibleEpisodes.length}
                         renderItem={(index) => (
                             <EpisodeItem
-                                key={mainEpisodes[index].localFile?.path || ""}
-                                episode={mainEpisodes[index]}
+                                key={visibleEpisodes[index].localFile?.path || ""}
+                                episode={visibleEpisodes[index]}
                                 media={media}
-                                isWatched={!!entry.listData?.progress && entry.listData.progress >= mainEpisodes[index].progressNumber}
+                                isWatched={isEpisodeWatched(visibleEpisodes[index], watchedProgress)}
                                 watchedProgress={entry.listData?.progress}
-                                onPlay={({ path, mediaId }) => playMediaFile({ path, mediaId, episode: mainEpisodes[index] })}
+                                onPlay={({ path, mediaId }) => playMediaFile({ path, mediaId, episode: visibleEpisodes[index] })}
                                 onPlayExternally={!isUsingNativePlayer ? undefined : ({ path, mediaId }) => forcePlaybackMethodFn("playbackmanager",
                                     () => playMediaFile({
                                         path,
                                         mediaId,
-                                        episode: mainEpisodes[index],
+                                        episode: visibleEpisodes[index],
                                     }))}
-                                percentageComplete={getEpisodePercentageComplete(watchHistory, entry.mediaId, mainEpisodes[index].episodeNumber)}
-                                minutesRemaining={getEpisodeMinutesRemaining(watchHistory, entry.mediaId, mainEpisodes[index].episodeNumber)}
+                                percentageComplete={getEpisodePercentageComplete(watchHistory, entry.mediaId, visibleEpisodes[index].episodeNumber)}
+                                minutesRemaining={getEpisodeMinutesRemaining(watchHistory, entry.mediaId, visibleEpisodes[index].episodeNumber)}
                             />
                         )}
                     />
 
                     {!serverStatus?.isOffline && !entry._isNakamaEntry && <UndownloadedEpisodeList
+                        displayMode={displayMode.mode}
                         downloadInfo={entry.downloadInfo}
                         media={media}
                         watchedProgress={entry.listData?.progress}

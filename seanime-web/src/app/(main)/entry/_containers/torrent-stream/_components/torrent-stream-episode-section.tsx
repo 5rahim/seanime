@@ -4,6 +4,7 @@ import { EpisodeCard } from "@/app/(main)/_features/anime/_components/episode-ca
 import { EpisodeGridItem } from "@/app/(main)/_features/anime/_components/episode-grid-item"
 import { MediaEpisodeInfoModal } from "@/app/(main)/_features/media/_components/media-episode-info-modal"
 import { PluginEpisodeGridItemMenuItems } from "@/app/(main)/_features/plugin/actions/plugin-actions"
+import { EpisodeDisplayModeSelect, useEpisodeDisplayMode } from "@/app/(main)/entry/_components/episode-display-mode-select"
 import { EpisodeListPaginatedGrid } from "@/app/(main)/entry/_components/episode-list-grid"
 import { usePlayNextVideoOnMount } from "@/app/(main)/entry/_lib/handle-play-on-mount"
 import { episodeCardCarouselItemClass } from "@/components/shared/classnames"
@@ -11,6 +12,7 @@ import { IconButton } from "@/components/ui/button"
 import { Carousel, CarouselContent, CarouselDotButtons, CarouselItem } from "@/components/ui/carousel"
 import { ContextMenuItem } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { getDisplayedEpisodes, isEpisodeWatched } from "@/lib/episode-display-mode"
 import { useThemeSettings } from "@/lib/theme/theme-hooks"
 import React, { useMemo } from "react"
 import { BiDotsHorizontal } from "react-icons/bi"
@@ -39,6 +41,13 @@ export function TorrentStreamEpisodeSection(props: TorrentStreamEpisodeSectionPr
         contextType,
         ...rest
     } = props
+
+    const displayMode = useEpisodeDisplayMode(entry.mediaId)
+    const watchedProgress = entry.listData?.progress
+    const visibleEpisodes = useMemo(
+        () => getDisplayedEpisodes(episodeCollection?.episodes ?? [], displayMode.mode, watchedProgress),
+        [episodeCollection?.episodes, displayMode.mode, watchedProgress],
+    )
 
     const { data: watchHistory } = useGetContinuityWatchHistory()
 
@@ -123,11 +132,16 @@ export function TorrentStreamEpisodeSection(props: TorrentStreamEpisodeSectionPr
                 </CarouselContent>
             </Carousel>
 
+            {!!episodeCollection.episodes?.length && <EpisodeDisplayModeSelect {...displayMode} />}
+            {!!episodeCollection.episodes?.length && visibleEpisodes.length === 0 && (
+                <p className="text-[--muted]">No unwatched episodes.</p>
+            )}
             <EpisodeListPaginatedGrid
-                length={episodeCollection?.episodes?.length || 0}
-                shouldDefaultToPageWithEpisode={entry.listData?.progress ? entry.listData?.progress + 1 : undefined}
+                key={displayMode.mode}
+                length={visibleEpisodes.length}
+                shouldDefaultToPageWithEpisode={displayMode.mode === "normal" && watchedProgress ? watchedProgress + 1 : undefined}
                 renderItem={(index) => {
-                    const episode = episodeCollection?.episodes?.[index]
+                    const episode = visibleEpisodes[index]
                     return (<EpisodeGridItem
                             key={episode?.episodeNumber + (episode?.displayTitle || "")}
                             media={episode?.baseAnime as any}
@@ -140,7 +154,7 @@ export function TorrentStreamEpisodeSection(props: TorrentStreamEpisodeSectionPr
                             description={episode?.episodeMetadata?.overview}
                             isFiller={episode?.episodeMetadata?.isFiller}
                             length={episode?.episodeMetadata?.length}
-                            isWatched={!!entry.listData?.progress && entry.listData.progress >= (episode?.progressNumber || 0)}
+                            isWatched={isEpisodeWatched(episode, watchedProgress)}
                             className="flex-none w-full"
                             episodeNumber={episode?.episodeNumber}
                             watchedProgress={entry.listData?.progress}
