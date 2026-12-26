@@ -184,9 +184,16 @@ func NewMatroskaParser(r io.ReadSeeker, noSeeking bool, elementsToParse ...uint3
 		segmentErr = parser.parseSegment()
 	}
 
-	// If we failed to parse header or segment, we might be positioned at a cluster offset
-	// Initialize with minimal defaults to allow packet reading from current position
+	// If the stream started at a Cluster (mid-stream seek), initialize minimal defaults for packet reading.
+	// Transport, HTTP, or context errors must still fail loudly instead of falling back.
 	if headerErr != nil || segmentErr != nil {
+		if !errors.Is(headerErr, ErrNotEBMLHeader) && !errors.Is(segmentErr, ErrNotSegment) {
+			if headerErr != nil {
+				return nil, headerErr
+			}
+			return nil, segmentErr
+		}
+
 		// Initialize with defaults for cluster-only parsing
 		parser.header = &EBMLHeader{
 			DocType:        "matroska",
@@ -320,6 +327,7 @@ func (mp *MatroskaParser) parseHeader() error {
 //   - error: An error if the segment header could not be read or if the element
 //     is not a valid segment element.
 func (mp *MatroskaParser) parseSegment() error {
+	startPos := mp.reader.Position()
 	// Read segment element header
 	id, size, err := mp.reader.ReadElementHeader()
 	if err != nil {
@@ -327,7 +335,10 @@ func (mp *MatroskaParser) parseSegment() error {
 	}
 
 	if id != IDSegment {
-		return fmt.Errorf("expected segment element, got ID 0x%X", id)
+		if rewound := mp.reader.Position() - startPos; rewound > 0 {
+			_, _ = mp.reader.Seek(-rewound, io.SeekCurrent)
+		}
+		return fmt.Errorf("%w: got ID 0x%X", ErrNotSegment, id)
 	}
 
 	mp.segment = &SegmentElement{

@@ -4,16 +4,24 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"seanime/internal/library/anime"
 	"seanime/internal/mkvparser"
 	"seanime/internal/player"
 	httputil "seanime/internal/util/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/samber/mo"
+)
+
+const (
+	minTapProbeThreshold int64 = 4 * 1024
+	tailTapProbeWindow   int64 = 1024 * 1024
+	tailTapProbeMinSize  int64 = 2 * 1024 * 1024
 )
 
 // httpBaseStream holds shared state and logic for HTTP URL-based streams (debrid, URL, nakama).
@@ -26,6 +34,10 @@ type httpBaseStream struct {
 	headResponseHeaders http.Header
 	httpStream          *httputil.FileStream // Shared file-backed cache for multiple readers
 	cacheMu             sync.RWMutex         // Protects httpStream access
+	tapMu               sync.Mutex
+	activeTapStart      int64
+	activeTapGen        int64
+	hasActiveTap        bool
 }
 
 var videoProxyClient = &http.Client{
@@ -64,19 +76,59 @@ func (s *httpBaseStream) applyHeadRespHeaders(dst http.Header) {
 }
 
 func (s *httpBaseStream) newMetadataReader() (io.ReadSeekCloser, error) {
-	return httputil.NewLazyHttpReadSeekerFromURLWithHeaders(s.streamUrl, s.requestHeaders)
+	r, err := httputil.NewLazyHttpReadSeekerFromURLWithHeaders(s.streamUrl, s.requestHeaders)
+	if err != nil {
+		return nil, err
+	}
+	if s.contentLength > 0 {
+		r.WithSize(s.contentLength)
+	}
+	if s.manager != nil && s.manager.playbackCtx != nil {
+		r.WithContext(s.manager.playbackCtx)
+	}
+	return r, nil
+}
+
+type fileStreamCachingReader struct {
+	inner  io.ReadSeekCloser
+	fs     *httputil.FileStream
+	offset int64
+}
+
+func newFileStreamCachingReader(inner io.ReadSeekCloser, fs *httputil.FileStream) io.ReadSeekCloser {
+	if fs == nil {
+		return inner
+	}
+	return &fileStreamCachingReader{
+		inner: inner,
+		fs:    fs,
+	}
+}
+
+func (r *fileStreamCachingReader) Read(p []byte) (int, error) {
+	start := r.offset
+	n, err := r.inner.Read(p)
+	if n > 0 {
+		_ = r.fs.WriteRange(start, p[:n])
+		r.offset += int64(n)
+	}
+	return n, err
+}
+
+func (r *fileStreamCachingReader) Seek(offset int64, whence int) (int64, error) {
+	pos, err := r.inner.Seek(offset, whence)
+	if err == nil {
+		r.offset = pos
+	}
+	return pos, err
+}
+
+func (r *fileStreamCachingReader) Close() error {
+	return r.inner.Close()
 }
 
 func (s *httpBaseStream) LoadContentType() string {
 	s.contentTypeOnce.Do(func() {
-		s.cacheMu.RLock()
-		if s.httpStream == nil {
-			s.cacheMu.RUnlock()
-			_ = s.initializeStream()
-		} else {
-			s.cacheMu.RUnlock()
-		}
-
 		info, ok := s.manager.FetchStreamInfoWithHeaders(s.streamUrl, s.requestHeaders)
 		if !ok {
 			s.logger.Warn().Str("url", s.streamUrl).Msg("directstream(http): Failed to fetch stream info for content type")
@@ -88,6 +140,13 @@ func (s *httpBaseStream) LoadContentType() string {
 			s.contentType = "application/octet-stream"
 		}
 		s.contentLength = info.ContentLength
+
+		s.cacheMu.RLock()
+		hasStream := s.httpStream != nil
+		s.cacheMu.RUnlock()
+		if !hasStream {
+			_ = s.initializeStream()
+		}
 	})
 
 	return s.contentType
@@ -95,6 +154,12 @@ func (s *httpBaseStream) LoadContentType() string {
 
 // Close cleans up the HTTP cache and other resources
 func (s *httpBaseStream) Close() error {
+	s.tapMu.Lock()
+	s.hasActiveTap = false
+	s.activeTapStart = 0
+	s.activeTapGen = 0
+	s.tapMu.Unlock()
+
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
@@ -164,7 +229,7 @@ func (s *httpBaseStream) loadPlaybackInfo(streamType player.PlaybackType) (ret *
 		// VideoCore needs server-side MKV metadata and subtitle extraction.
 		// MpvCore only needs the byte proxy; libmpv probes and demuxes the stream.
 		if s.shouldProcessMediaOnServer() &&
-			(isEbmlContent(s.LoadContentType()) || s.LoadContentType() == "application/octet-stream" || s.LoadContentType() == "application/force-download") {
+			(isEbmlContent(contentType) || contentType == "application/octet-stream" || contentType == "application/force-download") {
 			reader, readErr := s.newMetadataReader()
 			if readErr != nil {
 				err = fmt.Errorf("failed to create reader for stream url: %w", readErr)
@@ -172,6 +237,10 @@ func (s *httpBaseStream) loadPlaybackInfo(streamType player.PlaybackType) (ret *
 				s.playbackInfoErr = err
 				return
 			}
+			s.cacheMu.RLock()
+			fs := s.httpStream
+			s.cacheMu.RUnlock()
+			reader = newFileStreamCachingReader(reader, fs)
 			defer reader.Close() // Close this specific reader instance
 
 			_, _ = reader.Seek(0, io.SeekStart)
@@ -200,6 +269,104 @@ func (s *httpBaseStream) loadPlaybackInfo(streamType player.PlaybackType) (ret *
 	return s.playbackInfo, s.playbackInfoErr
 }
 
+func (s *httpBaseStream) startTappedSubtitlesIfCached(outer Stream) {
+	s.cacheMu.RLock()
+	fs := s.httpStream
+	s.cacheMu.RUnlock()
+	if fs == nil || !fs.IsRangeAvailable(0, 0) {
+		return
+	}
+	s.ensureTappedSubtitles(outer, httputil.Range{Start: 0, Length: s.contentLength})
+}
+
+func (s *httpBaseStream) isSmallProbeRange(ra httputil.Range) bool {
+	if ra.Length > 0 && ra.Length <= minTapProbeThreshold {
+		if ra.Start > 0 || s.contentLength <= 0 || ra.Length < s.contentLength {
+			return true
+		}
+	}
+	if s.contentLength > tailTapProbeMinSize && ra.Start >= s.contentLength-tailTapProbeWindow {
+		return true
+	}
+	return false
+}
+
+func (s *httpBaseStream) ensureTappedSubtitles(outer Stream, ra httputil.Range) {
+	if !s.shouldProcessMediaOnServer() || s.playbackInfo == nil {
+		return
+	}
+	if _, ok := s.playbackInfo.MkvMetadataParser.Get(); !ok {
+		return
+	}
+	if s.playbackInfo.MkvMetadata == nil || len(s.playbackInfo.MkvMetadata.SubtitleTracks) == 0 {
+		return
+	}
+	if s.manager == nil || s.manager.playbackCtx == nil {
+		return
+	}
+	if s.isSmallProbeRange(ra) {
+		return
+	}
+
+	s.cacheMu.RLock()
+	fs := s.httpStream
+	s.cacheMu.RUnlock()
+	if fs == nil {
+		return
+	}
+
+	s.tapMu.Lock()
+	defer s.tapMu.Unlock()
+
+	if s.hasActiveTap {
+		tapAlive := false
+		if s.activeSubtitleStreams != nil {
+			s.activeSubtitleStreams.Range(func(_ string, sub *SubtitleStream) bool {
+				if sub.request.generation == s.activeTapGen {
+					tapAlive = true
+					return false
+				}
+				return true
+			})
+		}
+		if tapAlive {
+			if ra.Start == s.activeTapStart {
+				return
+			}
+			if ra.Start > s.activeTapStart {
+				if pieceEnd, ok := fs.PieceEnd(s.activeTapStart); ok && ra.Start <= pieceEnd+1 {
+					return
+				}
+			}
+		}
+	}
+
+	subReader, err := fs.NewReader()
+	if err != nil {
+		s.logger.Warn().Err(err).Int64("offset", ra.Start).Msg("directstream(http): Failed to create tapped subtitle reader")
+		return
+	}
+
+	request := s.beginSubtitleSeek(0)
+	s.activeTapStart = ra.Start
+	s.activeTapGen = request.generation
+	s.hasActiveTap = true
+
+	// Run extraction asynchronously so WriteAndFlush is never blocked waiting on itself.
+	go s.startSubtitleStreamP(outer, s.manager.playbackCtx, subReader, ra.Start, 0, request)
+}
+
+func writeCDNError(w http.ResponseWriter, statusCode int, retryAfter time.Duration) {
+	if statusCode == http.StatusTooManyRequests && retryAfter > 0 {
+		secs := int(math.Ceil(retryAfter.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+	}
+	http.Error(w, fmt.Sprintf("CDN error: %d", statusCode), statusCode)
+}
+
 // getStreamHandler is called by concrete types, passing themselves as the Stream interface
 // so that subtitle streaming uses the correct outer stream.
 func (s *httpBaseStream) getStreamHandler(outer Stream) http.Handler {
@@ -225,6 +392,10 @@ func (s *httpBaseStream) getStreamHandler(outer Stream) http.Handler {
 		rangeHeader := r.Header.Get("Range")
 
 		if err := s.initializeStream(); err != nil {
+			if cooldownErr := httputil.CheckHostCooldown(s.streamUrl); cooldownErr != nil {
+				writeCDNError(w, http.StatusTooManyRequests, httputil.RetryAfterFromError(cooldownErr))
+				return
+			}
 			s.logger.Error().Err(err).Msg("directstream(http): Failed to initialize FileStream")
 			http.Error(w, "Failed to initialize FileStream", http.StatusInternalServerError)
 			return
@@ -249,6 +420,20 @@ func (s *httpBaseStream) getStreamHandler(outer Stream) http.Handler {
 
 		ra, ok := handleRange(w, r, reader, s.filename, s.contentLength)
 		if !ok {
+			return
+		}
+
+		s.cacheMu.RLock()
+		fs := s.httpStream
+		s.cacheMu.RUnlock()
+		if fs != nil && ra.Length > 0 && fs.IsRangeAvailable(ra.Start, ra.Start+ra.Length-1) {
+			s.ensureTappedSubtitles(outer, ra)
+			serveContentRange(w, r, r.Context(), reader, s.filename, s.contentLength, s.contentType, ra)
+			return
+		}
+
+		if err := httputil.CheckHostCooldown(s.streamUrl); err != nil {
+			writeCDNError(w, http.StatusTooManyRequests, httputil.RetryAfterFromError(err))
 			return
 		}
 
@@ -281,6 +466,13 @@ func (s *httpBaseStream) getStreamHandler(outer Stream) http.Handler {
 		}
 		defer resp.Body.Close()
 
+		if resp.StatusCode == http.StatusTooManyRequests {
+			retryAfter := httputil.RecordRateLimit(s.streamUrl, resp.Header)
+			s.logger.Warn().Int("status", resp.StatusCode).Str("range", rangeHeader).Dur("retryAfter", retryAfter).Msg("directstream(http): CDN rate limited")
+			writeCDNError(w, http.StatusTooManyRequests, retryAfter)
+			return
+		}
+
 		// Reject non-2xx CDN responses to avoid corrupting the file cache
 		if resp.StatusCode >= 300 {
 			s.logger.Error().Int("status", resp.StatusCode).Str("range", rangeHeader).Msg("directstream(http): CDN returned non-2xx status")
@@ -297,6 +489,8 @@ func (s *httpBaseStream) getStreamHandler(outer Stream) http.Handler {
 
 		w.Header().Set("Content-Type", s.LoadContentType()) // overwrite the type
 		w.WriteHeader(resp.StatusCode)
+
+		s.ensureTappedSubtitles(outer, ra)
 
 		if err := s.httpStream.WriteAndFlush(resp.Body, w, ra.Start); err != nil {
 			s.logger.Warn().Err(err).Str("range", rangeHeader).Msg("directstream(http): WriteAndFlush error")

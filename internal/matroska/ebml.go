@@ -40,6 +40,13 @@ import (
 	"math"
 )
 
+var (
+	// ErrNotEBMLHeader reports that the stream does not start with an EBML header element.
+	ErrNotEBMLHeader = errors.New("not an EBML header")
+	// ErrNotSegment reports that the stream does not start with a Matroska segment element.
+	ErrNotSegment = errors.New("not a Matroska segment")
+)
+
 // EBML element IDs for Matroska
 //
 // These constants define the standard element IDs used in Matroska/EBML files.
@@ -932,21 +939,37 @@ type EBMLHeader struct {
 //   - A pointer to the parsed EBMLHeader.
 //   - An error if reading the header fails or if the first element is not an EBML header.
 func (er *EBMLReader) ReadEBMLHeader() (*EBMLHeader, error) {
-	// Read EBML header element
-	element, err := er.ReadElement()
+	startPos := er.pos
+	id, size, err := er.ReadElementHeader()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read EBML header: %w", err)
 	}
 
-	if element.ID != IDEBMLHeader {
-		return nil, fmt.Errorf("expected EBML header, got ID 0x%X", element.ID)
+	if id != IDEBMLHeader {
+		if rewound := er.pos - startPos; rewound > 0 {
+			_, _ = er.Seek(-rewound, io.SeekCurrent)
+		}
+		return nil, fmt.Errorf("%w: got ID 0x%X", ErrNotEBMLHeader, id)
+	}
+
+	if size > 256*1024*1024 {
+		return nil, fmt.Errorf("element size %d is too large", size)
+	}
+
+	data := make([]byte, size)
+	if size > 0 {
+		n, errReadFull := io.ReadFull(er.r, data)
+		if errReadFull != nil {
+			return nil, fmt.Errorf("failed to read element data: %w", errReadFull)
+		}
+		er.pos += int64(n)
 	}
 
 	header := &EBMLHeader{}
-	reader := bytes.NewReader(element.Data)
+	reader := bytes.NewReader(data)
 	childReader := &EBMLReader{r: &seekableReader{reader}, pos: 0}
 
-	for childReader.pos < int64(len(element.Data)) {
+	for childReader.pos < int64(len(data)) {
 		childElement, errReadElement := childReader.ReadElement()
 		if errReadElement != nil {
 			if errReadElement == io.EOF {

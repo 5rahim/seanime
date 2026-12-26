@@ -11,6 +11,7 @@ import (
 	"seanime/internal/library/anime"
 	"seanime/internal/mkvparser"
 	"seanime/internal/player"
+	httputil "seanime/internal/util/http"
 	"seanime/internal/util/result"
 	"strconv"
 	"strings"
@@ -518,6 +519,9 @@ func (m *Manager) listenToPlayerEvents() {
 			case *player.LoadedMetadataEvent:
 				m.Logger.Debug().Msgf("directstream: Video loaded metadata")
 				if key.Target == player.TargetVideoCore {
+					if playbackInfo.MkvMetadata != nil && len(playbackInfo.MkvMetadata.SubtitleTracks) == 0 {
+						continue
+					}
 					playbackCtx := m.playbackCtx
 					if playbackCtx == nil {
 						continue
@@ -531,20 +535,11 @@ func (m *Manager) listenToPlayerEvents() {
 					case *TorrentStream:
 						s.StartSubtitleStream(s, playbackCtx, s.newSubtitleReader(), 0)
 					case *DebridStream:
-						reader, err := s.newMetadataReader()
-						if err == nil {
-							s.StartSubtitleStream(s, playbackCtx, reader, 0)
-						}
+						s.startTappedSubtitlesIfCached(s)
 					case *UrlStream:
-						reader, err := s.newMetadataReader()
-						if err == nil {
-							s.StartSubtitleStream(s, playbackCtx, reader, 0)
-						}
+						s.startTappedSubtitlesIfCached(s)
 					case *Nakama:
-						reader, err := s.newMetadataReader()
-						if err == nil {
-							s.StartSubtitleStream(s, playbackCtx, reader, 0)
-						}
+						s.startTappedSubtitlesIfCached(s)
 					}
 				}
 			case *player.SeekedEvent:
@@ -787,6 +782,10 @@ func (m *Manager) getContentTypeAndLength(url string) (string, int64, error) {
 }
 
 func (m *Manager) getContentTypeAndLengthWithHeaders(url string, headers http.Header) (string, int64, error) {
+	if err := httputil.CheckHostCooldown(url); err != nil {
+		return "", 0, err
+	}
+
 	m.Logger.Trace().Msg("directstream(debrid): Fetching content type and length using HEAD request")
 
 	// Create client with timeout for HEAD request (faster timeout since it's just headers)
@@ -804,6 +803,15 @@ func (m *Manager) getContentTypeAndLengthWithHeaders(url string, headers http.He
 	resp, err := headClient.Do(headReq)
 	if err == nil {
 		defer resp.Body.Close()
+
+		if resp.StatusCode == http.StatusTooManyRequests {
+			retryAfter := httputil.RecordRateLimit(url, resp.Header)
+			return "", 0, &httputil.HTTPStatusError{
+				StatusCode: http.StatusTooManyRequests,
+				RetryAfter: retryAfter,
+				URL:        url,
+			}
+		}
 
 		contentType := resp.Header.Get("Content-Type")
 		contentLengthStr := resp.Header.Get("Content-Length")
@@ -850,6 +858,21 @@ func (m *Manager) getContentTypeAndLengthWithHeaders(url string, headers http.He
 		return "", 0, fmt.Errorf("GET request failed: %w", err)
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusTooManyRequests {
+		retryAfter := httputil.RecordRateLimit(url, resp.Header)
+		return "", 0, &httputil.HTTPStatusError{
+			StatusCode: http.StatusTooManyRequests,
+			RetryAfter: retryAfter,
+			URL:        url,
+		}
+	}
+	if resp.StatusCode >= 300 {
+		return "", 0, &httputil.HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			URL:        url,
+		}
+	}
 
 	// Parse total length from Content-Range header (for Range requests)
 	// Format: "bytes 0-511/1234567" where 1234567 is the total size

@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"sync"
-	"time"
 
 	"github.com/rs/zerolog"
 )
@@ -24,6 +23,7 @@ type FileStream struct {
 	file      *os.File
 	closed    bool
 	mu        sync.Mutex
+	notifyCh  chan struct{}
 	pieces    map[int64]*piece
 	readers   []FileStreamReader
 	readersMu sync.Mutex
@@ -59,12 +59,13 @@ func NewFileStream(ctx context.Context, logger *zerolog.Logger, contentLength in
 	ctx, cancel := context.WithCancel(ctx)
 
 	return &FileStream{
-		file:   file,
-		ctx:    ctx,
-		cancel: cancel,
-		logger: logger,
-		pieces: make(map[int64]*piece),
-		length: contentLength,
+		file:     file,
+		ctx:      ctx,
+		cancel:   cancel,
+		logger:   logger,
+		notifyCh: make(chan struct{}),
+		pieces:   make(map[int64]*piece),
+		length:   contentLength,
 	}, nil
 }
 
@@ -100,6 +101,7 @@ func (fs *FileStream) WriteAndFlush(src io.Reader, dst io.Writer, offset int64) 
 				// Update pieces map
 				pieceEnd := currentOffset + int64(n) - 1
 				fs.updatePieces(currentOffset, pieceEnd)
+				fs.broadcastLocked()
 			}
 			fs.mu.Unlock()
 
@@ -132,6 +134,56 @@ func (fs *FileStream) WriteAndFlush(src io.Reader, dst io.Writer, offset int64) 
 	fs.mu.Unlock()
 
 	return nil
+}
+
+func (fs *FileStream) broadcastLocked() {
+	if fs.notifyCh != nil {
+		close(fs.notifyCh)
+		fs.notifyCh = make(chan struct{})
+	}
+}
+
+// WriteRange stores an already-fetched byte slice at offset and notifies waiting readers.
+func (fs *FileStream) WriteRange(offset int64, data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+
+	if fs.closed {
+		return io.ErrClosedPipe
+	}
+
+	if _, err := fs.file.WriteAt(data, offset); err != nil {
+		return err
+	}
+
+	fs.updatePieces(offset, offset+int64(len(data))-1)
+	fs.broadcastLocked()
+	return nil
+}
+
+// IsRangeAvailable reports whether the inclusive byte range [start, end] is cached.
+func (fs *FileStream) IsRangeAvailable(start, end int64) bool {
+	if end < start {
+		return true
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return fs.isRangeAvailable(start, end)
+}
+
+// PieceEnd returns the inclusive end offset of the cached piece covering offset, if any.
+func (fs *FileStream) PieceEnd(offset int64) (int64, bool) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	for _, p := range fs.pieces {
+		if p.start <= offset && p.end >= offset {
+			return p.end, true
+		}
+	}
+	return 0, false
 }
 
 // updatePieces merges the new piece with existing pieces
@@ -188,9 +240,10 @@ func (fs *FileStream) NewReader() (FileStreamReader, error) {
 	}
 
 	reader := &fileStreamReader{
-		fs:     fs,
-		file:   fs.file,
-		offset: 0,
+		fs:      fs,
+		file:    fs.file,
+		offset:  0,
+		closeCh: make(chan struct{}),
 	}
 
 	fs.readersMu.Lock()
@@ -210,6 +263,7 @@ func (fs *FileStream) Close() error {
 	}
 
 	fs.closed = true
+	fs.broadcastLocked()
 	fs.cancel()
 
 	// Close all readers
@@ -235,11 +289,13 @@ func (fs *FileStream) Length() int64 {
 
 // fileStreamReader implements FileStreamReader interface
 type fileStreamReader struct {
-	fs     *FileStream
-	file   *os.File
-	offset int64
-	closed bool
-	mu     sync.Mutex
+	fs        *FileStream
+	file      *os.File
+	offset    int64
+	closed    bool
+	closeCh   chan struct{}
+	closeOnce sync.Once
+	mu        sync.Mutex
 }
 
 // Read reads data from the file stream, blocking if data is not yet available
@@ -254,7 +310,7 @@ func (r *fileStreamReader) Read(p []byte) (int, error) {
 	readSize := int64(len(p))
 	readEnd := r.offset + readSize - 1
 
-	if readEnd >= r.fs.length {
+	if r.fs.length > 0 && readEnd >= r.fs.length {
 		readEnd = r.fs.length - 1
 		readSize = r.fs.length - r.offset
 		if readSize <= 0 {
@@ -266,11 +322,14 @@ func (r *fileStreamReader) Read(p []byte) (int, error) {
 		select {
 		case <-r.fs.ctx.Done():
 			return 0, r.fs.ctx.Err()
+		case <-r.closeCh:
+			return 0, io.ErrClosedPipe
 		default:
 		}
 
 		r.fs.mu.Lock()
 		streamClosed := r.fs.closed
+		notifyCh := r.fs.notifyCh
 
 		// Check if the range we want to read is available
 		available := r.fs.isRangeAvailable(r.offset, readEnd)
@@ -302,9 +361,12 @@ func (r *fileStreamReader) Read(p []byte) (int, error) {
 
 			if actualReadSize > 0 {
 				n, err = r.file.ReadAt(p[:actualReadSize], r.offset)
+				if errors.Is(err, os.ErrClosed) {
+					return 0, io.EOF
+				}
 			} else if streamClosed {
-				// If stream is closed and no data available, try reading anyway to get proper EOF
-				n, err = r.file.ReadAt(p[:readSize], r.offset)
+				// If stream is closed and no data available, return EOF
+				return 0, io.EOF
 			}
 
 			if n > 0 {
@@ -323,18 +385,22 @@ func (r *fileStreamReader) Read(p []byte) (int, error) {
 				return 0, io.EOF
 			}
 
-			// Return what we got, even if it's 0 bytes (this prevents hanging)
 			return n, err
 		}
 
-		// Wait a bit before checking again
 		r.mu.Unlock()
 		select {
 		case <-r.fs.ctx.Done():
 			r.mu.Lock()
 			return 0, r.fs.ctx.Err()
-		case <-time.After(10 * time.Millisecond):
+		case <-r.closeCh:
 			r.mu.Lock()
+			return 0, io.ErrClosedPipe
+		case <-notifyCh:
+			r.mu.Lock()
+			if r.closed {
+				return 0, io.ErrClosedPipe
+			}
 		}
 	}
 }
@@ -378,6 +444,11 @@ func (r *fileStreamReader) Close() error {
 	}
 
 	r.closed = true
+	r.closeOnce.Do(func() {
+		if r.closeCh != nil {
+			close(r.closeCh)
+		}
+	})
 
 	r.fs.readersMu.Lock()
 	for i, reader := range r.fs.readers {

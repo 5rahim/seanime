@@ -1131,24 +1131,16 @@ export function VideoCoreKeybindingController(props: {
                     return
                 }
                 seek(keybindings.seekForward.value)
-                video.dispatchEvent(new Event("seeked"))
             } else if (e.code === keybindings.seekBackward.key) {
                 e.preventDefault()
                 if (!canSeek()) return
                 seek(-keybindings.seekBackward.value)
-                video.dispatchEvent(new Event("seeked"))
             } else if (e.code === keybindings.seekForwardFine.key) {
                 e.preventDefault()
-                // if (!canSeek()) return
-                video.dispatchEvent(new Event("seeking"))
                 seek(keybindings.seekForwardFine.value)
-                video.dispatchEvent(new Event("seeked"))
             } else if (e.code === keybindings.seekBackwardFine.key) {
                 e.preventDefault()
-                // if (!canSeek()) return
-                video.dispatchEvent(new Event("seeking"))
                 seek(-keybindings.seekBackwardFine.value)
-                video.dispatchEvent(new Event("seeked"))
             } else if (e.code === keybindings.nextChapter.key) {
                 e.preventDefault()
                 handleNextChapter()

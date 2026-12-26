@@ -474,30 +474,56 @@ func (mp *MetadataParser) ExtractSubtitles(ctx context.Context, newReader io.Rea
 	if offset > 0 {
 		mp.logger.Debug().Int64("offset", offset).Msg("mkvparser: Attempting to find cluster near offset")
 
-		clusterSeekOffset, _, err := findNextClusterOffset(newReader, offset, backoffBytes)
-
-		if err != nil {
-			if isClusterSearchEOF(err) {
-				mp.logger.Debug().Err(err).Msg("mkvparser: No subtitle cluster found before EOF")
-			} else {
-				mp.logger.Error().Err(err).Msg("mkvparser: Failed to seek to offset for subtitle extraction")
+		var err error
+		verifiedCluster := false
+		if backoffBytes == 0 {
+			if _, seekErr := newReader.Seek(offset, io.SeekStart); seekErr != nil {
+				mp.logger.Error().Err(seekErr).Msg("mkvparser: Failed to seek to verified cue offset")
+				cancel()
+				closeChannels(seekErr)
+				return subtitleCh, errCh, startedCh
 			}
-			cancel()
-			closeChannels(nil)
-			return subtitleCh, errCh, startedCh
+			var peek [4]byte
+			_, peekErr := io.ReadFull(newReader, peek[:])
+			if peekErr == nil && bytes.Equal(peek[:], matroskaClusterID) {
+				if _, rewindErr := newReader.Seek(offset, io.SeekStart); rewindErr != nil {
+					mp.logger.Error().Err(rewindErr).Msg("mkvparser: Failed to rewind to cluster offset")
+					cancel()
+					closeChannels(rewindErr)
+					return subtitleCh, errCh, startedCh
+				}
+				verifiedCluster = true
+			} else if peekErr != nil {
+				if isClusterSearchEOF(peekErr) || errors.Is(peekErr, io.ErrUnexpectedEOF) {
+					mp.logger.Debug().Err(peekErr).Msg("mkvparser: No subtitle cluster found before EOF")
+					cancel()
+					closeChannels(nil)
+					return subtitleCh, errCh, startedCh
+				}
+				mp.logger.Error().Err(peekErr).Msg("mkvparser: Failed to probe cluster offset")
+				cancel()
+				closeChannels(peekErr)
+				return subtitleCh, errCh, startedCh
+			}
+		}
+
+		if !verifiedCluster {
+			_, _, err = findNextClusterOffset(newReader, offset, backoffBytes)
+			if err != nil {
+				if isClusterSearchEOF(err) {
+					mp.logger.Debug().Err(err).Msg("mkvparser: No subtitle cluster found before EOF")
+					cancel()
+					closeChannels(nil)
+					return subtitleCh, errCh, startedCh
+				}
+				mp.logger.Error().Err(err).Msg("mkvparser: Failed to seek to offset for subtitle extraction")
+				cancel()
+				closeChannels(err)
+				return subtitleCh, errCh, startedCh
+			}
 		}
 
 		close(startedCh)
-
-		// Cluster search completed
-
-		_, err = newReader.Seek(clusterSeekOffset, io.SeekStart)
-		if err != nil {
-			mp.logger.Error().Err(err).Msg("mkvparser: Failed to seek to cluster offset")
-			cancel()
-			closeChannels(err)
-			return subtitleCh, errCh, startedCh
-		}
 	} else {
 		close(startedCh)
 	}

@@ -288,13 +288,21 @@ export function useVideoCoreSetupEvents(id: string,
             sendEvent<VideoCoreEndedEventPayload>("video-ended", { autoNext: autoNext })
         }
 
+        let seekedTimeout: ReturnType<typeof setTimeout> | null = null
+
         function handleSeeked() {
-            log.trace("Video seeked")
-            sendEvent("video-seeked", {
-                currentTime: player.currentTime,
-                duration: player.duration,
-                paused: player.paused,
-            })
+            if (seekedTimeout) {
+                clearTimeout(seekedTimeout)
+            }
+            seekedTimeout = setTimeout(() => {
+                seekedTimeout = null
+                log.trace("Video seeked")
+                sendEvent("video-seeked", {
+                    currentTime: player.currentTime,
+                    duration: player.duration,
+                    paused: player.paused,
+                })
+            }, 300)
         }
 
         player.addEventListener("play", handlePlay)
@@ -304,6 +312,9 @@ export function useVideoCoreSetupEvents(id: string,
         player.addEventListener("seeked", handleSeeked)
 
         return () => {
+            if (seekedTimeout) {
+                clearTimeout(seekedTimeout)
+            }
             player.removeEventListener("play", handlePlay)
             player.removeEventListener("pause", handlePaused)
             player.removeEventListener("loadedmetadata", handleLoadedMetadata)

@@ -284,18 +284,22 @@ func (m *Manager) startSubtitleStreamForTime(stream Stream, playbackInfo *player
 	if _, ok := playbackInfo.MkvMetadataParser.Get(); !ok {
 		return
 	}
+	if playbackInfo.MkvMetadata != nil && len(playbackInfo.MkvMetadata.SubtitleTracks) == 0 {
+		return
+	}
 	playbackCtx := m.playbackCtx
 	if playbackCtx == nil {
 		return
 	}
 
-	offset := subtitleOffsetForTime(playbackInfo, currentTime, duration)
-
-	baseStream := stream.GetBaseStream()
-	request := baseStream.beginSubtitleSeek(currentTime)
-
 	switch s := stream.(type) {
+	case *UrlStream, *DebridStream, *Nakama:
+		// HTTP streams tap proxied FileStream video bytes instead of opening separate upstream readers.
+		_ = s
+		return
 	case *LocalFileStream:
+		offset := subtitleOffsetForTime(playbackInfo, currentTime, duration)
+		request := stream.GetBaseStream().beginSubtitleSeek(currentTime)
 		reader, err := s.newReader()
 		if err != nil {
 			m.Logger.Warn().Err(err).Int64("offset", offset).Msg("directstream: Failed to create subtitle reader after seek")
@@ -303,28 +307,9 @@ func (m *Manager) startSubtitleStreamForTime(stream Stream, playbackInfo *player
 		}
 		s.startSubtitleStream(s, playbackCtx, reader, offset, request)
 	case *TorrentStream:
+		offset := subtitleOffsetForTime(playbackInfo, currentTime, duration)
+		request := stream.GetBaseStream().beginSubtitleSeek(currentTime)
 		reader := s.newSubtitleReader()
-		s.startSubtitleStream(s, playbackCtx, reader, offset, request)
-	case *UrlStream:
-		reader, err := s.newMetadataReader()
-		if err != nil {
-			m.Logger.Warn().Err(err).Int64("offset", offset).Msg("directstream: Failed to create subtitle reader after seek")
-			return
-		}
-		s.startSubtitleStream(s, playbackCtx, reader, offset, request)
-	case *DebridStream:
-		reader, err := s.newMetadataReader()
-		if err != nil {
-			m.Logger.Warn().Err(err).Int64("offset", offset).Msg("directstream: Failed to create subtitle reader after seek")
-			return
-		}
-		s.startSubtitleStream(s, playbackCtx, reader, offset, request)
-	case *Nakama:
-		reader, err := s.newMetadataReader()
-		if err != nil {
-			m.Logger.Warn().Err(err).Int64("offset", offset).Msg("directstream: Failed to create subtitle reader after seek")
-			return
-		}
 		s.startSubtitleStream(s, playbackCtx, reader, offset, request)
 	}
 }
@@ -358,6 +343,10 @@ func (s *SubtitleStream) Stop(completed bool) {
 		}
 		if s.cleanupFunc != nil {
 			s.cleanupFunc()
+		}
+		if s.reader != nil {
+			// torrent readers can't close until a pending read returns
+			go s.reader.Close()
 		}
 	})
 }

@@ -20,6 +20,7 @@ If you want to use a specific http.Client for additional range requests :
 */
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,19 +30,23 @@ import (
 	"sync"
 )
 
+const backBufferSize = 64 * 1024
+
 // HttpReadSeeker implements io.ReadSeeker for HTTP responses
 // It allows seeking within an HTTP response by using HTTP Range requests
 type HttpReadSeeker struct {
-	url         string         // The URL of the resource
-	client      *http.Client   // HTTP client to use for requests
-	resp        *http.Response // Current response
-	headers     http.Header    // Headers to apply to follow-up requests
-	offset      int64          // Current offset in the resource
-	size        int64          // Size of the resource, -1 if unknown
-	readBuf     []byte         // Buffer for reading
-	readOffset  int            // Current offset in readBuf
-	mu          sync.Mutex     // Mutex for thread safety
-	rateLimiter *limiter.Limiter
+	url          string          // The URL of the resource
+	client       *http.Client    // HTTP client to use for requests
+	ctx          context.Context // Optional request context
+	resp         *http.Response  // Current response
+	headers      http.Header     // Headers to apply to follow-up requests
+	offset       int64           // Current offset in the resource
+	size         int64           // Size of the resource, -1 if unknown
+	history      []byte          // Rolling back-buffer of recently read bytes
+	historyStart int64           // Stream offset corresponding to history[0]
+	pending      []byte          // Slice into history replayed before reading from resp.Body
+	mu           sync.Mutex      // Mutex for thread safety
+	rateLimiter  *limiter.Limiter
 }
 
 // NewHttpReadSeeker creates a new HttpReadSeeker from an http.Response
@@ -59,14 +64,12 @@ func NewHttpReadSeeker(resp *http.Response) *HttpReadSeeker {
 	}
 
 	return &HttpReadSeeker{
-		url:        url,
-		client:     http.DefaultClient,
-		resp:       resp,
-		headers:    headers,
-		offset:     0,
-		size:       size,
-		readBuf:    nil,
-		readOffset: 0,
+		url:     url,
+		client:  http.DefaultClient,
+		resp:    resp,
+		headers: headers,
+		offset:  0,
+		size:    size,
 	}
 }
 
@@ -88,6 +91,10 @@ func overrideHeaders(dst http.Header, src http.Header) {
 }
 
 func NewHttpReadSeekerFromURLWithHeaders(url string, headers http.Header) (*HttpReadSeeker, error) {
+	if err := CheckHostCooldown(url); err != nil {
+		return nil, err
+	}
+
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("httprs: failed to create request for URL %s: %w", url, err)
@@ -97,6 +104,23 @@ func NewHttpReadSeekerFromURLWithHeaders(url string, headers http.Header) (*Http
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("httprs: failed to get URL %s: %w", url, err)
+	}
+
+	if resp.StatusCode == http.StatusTooManyRequests {
+		retryAfter := RecordRateLimit(url, resp.Header)
+		_ = resp.Body.Close()
+		return nil, &HTTPStatusError{
+			StatusCode: http.StatusTooManyRequests,
+			RetryAfter: retryAfter,
+			URL:        url,
+		}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_ = resp.Body.Close()
+		return nil, &HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			URL:        url,
+		}
 	}
 
 	return NewHttpReadSeeker(resp), nil
@@ -118,36 +142,65 @@ func NewLazyHttpReadSeekerFromURLWithHeaders(url string, headers http.Header) (*
 	}, nil
 }
 
+func (hrs *HttpReadSeeker) reqCtx() context.Context {
+	if hrs.ctx != nil {
+		return hrs.ctx
+	}
+	return context.Background()
+}
+
+func (hrs *HttpReadSeeker) appendHistory(chunk []byte) {
+	if len(chunk) == 0 {
+		return
+	}
+	if len(chunk) >= backBufferSize {
+		tail := chunk[len(chunk)-backBufferSize:]
+		if cap(hrs.history) < backBufferSize {
+			hrs.history = make([]byte, backBufferSize)
+		} else {
+			hrs.history = hrs.history[:backBufferSize]
+		}
+		copy(hrs.history, tail)
+		hrs.historyStart = hrs.offset - int64(backBufferSize)
+		return
+	}
+	if len(hrs.history) == 0 {
+		hrs.historyStart = hrs.offset - int64(len(chunk))
+	}
+	hrs.history = append(hrs.history, chunk...)
+	if overflow := len(hrs.history) - backBufferSize; overflow > 0 {
+		copy(hrs.history, hrs.history[overflow:])
+		hrs.history = hrs.history[:backBufferSize]
+		hrs.historyStart += int64(overflow)
+	}
+}
+
 // Read implements io.Reader
 func (hrs *HttpReadSeeker) Read(p []byte) (n int, err error) {
 	hrs.mu.Lock()
 	defer hrs.mu.Unlock()
 
-	// If we have buffered data, read from it first
-	if hrs.readBuf != nil && hrs.readOffset < len(hrs.readBuf) {
-		n = copy(p, hrs.readBuf[hrs.readOffset:])
-		hrs.readOffset += n
-		hrs.offset += int64(n)
-
-		// Clear buffer if we've read it all
-		if hrs.readOffset >= len(hrs.readBuf) {
-			hrs.readBuf = nil
-			hrs.readOffset = 0
+	if len(hrs.pending) > 0 {
+		n = copy(p, hrs.pending)
+		hrs.pending = hrs.pending[n:]
+		if len(hrs.pending) == 0 {
+			hrs.pending = nil
 		}
-
+		hrs.offset += int64(n)
 		return n, nil
 	}
 
-	// If we don't have a response or it's been closed, get a new one
 	if hrs.resp == nil {
 		if err := hrs.makeRangeRequest(); err != nil {
 			return 0, err
 		}
 	}
 
-	// Read from the response body
 	n, err = hrs.resp.Body.Read(p)
-	hrs.offset += int64(n)
+	if n > 0 {
+		hrs.offset += int64(n)
+		hrs.appendHistory(p[:n])
+	}
 
 	return n, err
 }
@@ -166,7 +219,6 @@ func (hrs *HttpReadSeeker) Seek(offset int64, whence int) (int64, error) {
 		newOffset = hrs.offset + offset
 	case io.SeekEnd:
 		if hrs.size < 0 {
-			// If we don't know the size, we need to determine it
 			if err := hrs.determineSize(); err != nil {
 				return hrs.offset, err
 			}
@@ -180,33 +232,46 @@ func (hrs *HttpReadSeeker) Seek(offset int64, whence int) (int64, error) {
 		return hrs.offset, fmt.Errorf("httprs: negative position")
 	}
 
-	// If we're seeking forward and have an active response, see if we can read/discard
-	// to avoid closing the connection.
-	if hrs.resp != nil && newOffset >= hrs.offset {
-		diff := newOffset - hrs.offset
-		const maxSkipBytes = 1024 * 1024 // 1MB
-		if diff <= maxSkipBytes {
-			// Read and discard diff bytes
-			discarded, err := io.CopyN(io.Discard, hrs.resp.Body, diff)
-			if err == nil && discarded == diff {
-				hrs.offset = newOffset
-				hrs.readBuf = nil
-				hrs.readOffset = 0
-				return hrs.offset, nil
-			}
-		}
+	if newOffset == hrs.offset {
+		return hrs.offset, nil
 	}
 
-	// If we're just moving the offset without reading, we can skip the request
-	// We'll make a new request when Read is called
 	if hrs.resp != nil {
-		hrs.resp.Body.Close()
+		historyEnd := hrs.historyStart + int64(len(hrs.history))
+		if len(hrs.history) > 0 && newOffset >= hrs.historyStart && newOffset <= historyEnd {
+			if newOffset == historyEnd {
+				hrs.pending = nil
+			} else {
+				hrs.pending = hrs.history[newOffset-hrs.historyStart:]
+			}
+			hrs.offset = newOffset
+			return hrs.offset, nil
+		}
+
+		streamPos := hrs.offset + int64(len(hrs.pending))
+		if newOffset >= streamPos {
+			diff := newOffset - streamPos
+			const maxSkipBytes = 1024 * 1024
+			if diff <= maxSkipBytes {
+				hrs.pending = nil
+				discarded, err := io.CopyN(io.Discard, hrs.resp.Body, diff)
+				if err == nil && discarded == diff {
+					hrs.offset = newOffset
+					hrs.history = hrs.history[:0]
+					hrs.historyStart = newOffset
+					return hrs.offset, nil
+				}
+			}
+		}
+
+		_ = hrs.resp.Body.Close()
 		hrs.resp = nil
 	}
 
 	hrs.offset = newOffset
-	hrs.readBuf = nil
-	hrs.readOffset = 0
+	hrs.pending = nil
+	hrs.history = hrs.history[:0]
+	hrs.historyStart = newOffset
 
 	return hrs.offset, nil
 }
@@ -215,6 +280,9 @@ func (hrs *HttpReadSeeker) Seek(offset int64, whence int) (int64, error) {
 func (hrs *HttpReadSeeker) Close() error {
 	hrs.mu.Lock()
 	defer hrs.mu.Unlock()
+
+	hrs.pending = nil
+	hrs.history = nil
 
 	if hrs.resp != nil {
 		err := hrs.resp.Body.Close()
@@ -227,36 +295,64 @@ func (hrs *HttpReadSeeker) Close() error {
 
 // makeRangeRequest makes a new HTTP request with the Range header
 func (hrs *HttpReadSeeker) makeRangeRequest() error {
-	req, err := http.NewRequest("GET", hrs.url, nil)
+	if err := hrs.reqCtx().Err(); err != nil {
+		return err
+	}
+	if err := CheckHostCooldown(hrs.url); err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(hrs.reqCtx(), http.MethodGet, hrs.url, nil)
 	if err != nil {
 		return err
 	}
 
 	overrideHeaders(req.Header, hrs.headers)
-	// Set Range header from current offset
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-", hrs.offset))
 
-	// Make the request
 	resp, err := hrs.client.Do(req)
 	if err != nil {
 		return err
 	}
 
-	// Check if the server supports range requests
-	if resp.StatusCode != http.StatusPartialContent && hrs.offset > 0 {
-		resp.Body.Close()
-		return fmt.Errorf("httprs: server does not support range requests")
+	if resp.StatusCode == http.StatusTooManyRequests {
+		retryAfter := RecordRateLimit(hrs.url, resp.Header)
+		_ = resp.Body.Close()
+		return &HTTPStatusError{
+			StatusCode: http.StatusTooManyRequests,
+			RetryAfter: retryAfter,
+			URL:        hrs.url,
+		}
 	}
 
-	// Update our response and offset
+	if hrs.offset > 0 && resp.StatusCode != http.StatusPartialContent {
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return fmt.Errorf("httprs: server does not support range requests")
+		}
+		return &HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			URL:        hrs.url,
+		}
+	}
+
+	if hrs.offset == 0 && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		_ = resp.Body.Close()
+		return &HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			URL:        hrs.url,
+		}
+	}
+
 	if hrs.resp != nil {
-		hrs.resp.Body.Close()
+		_ = hrs.resp.Body.Close()
 	}
 	hrs.resp = resp
+	hrs.pending = nil
+	hrs.history = hrs.history[:0]
+	hrs.historyStart = hrs.offset
 
-	// Update the size if we get it from Content-Range
 	if contentRange := resp.Header.Get("Content-Range"); contentRange != "" {
-		// Format: bytes <start>-<end>/<size>
 		parts := strings.Split(contentRange, "/")
 		if len(parts) > 1 && parts[1] != "*" {
 			if size, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
@@ -264,8 +360,6 @@ func (hrs *HttpReadSeeker) makeRangeRequest() error {
 			}
 		}
 	} else if resp.ContentLength > 0 {
-		// If we don't have a Content-Range header but we do have Content-Length,
-		// then the size is the current offset plus the content length
 		hrs.size = hrs.offset + resp.ContentLength
 	}
 
@@ -274,7 +368,14 @@ func (hrs *HttpReadSeeker) makeRangeRequest() error {
 
 // determineSize makes a HEAD request to determine the size of the resource
 func (hrs *HttpReadSeeker) determineSize() error {
-	req, err := http.NewRequest("HEAD", hrs.url, nil)
+	if err := hrs.reqCtx().Err(); err != nil {
+		return err
+	}
+	if err := CheckHostCooldown(hrs.url); err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(hrs.reqCtx(), http.MethodHead, hrs.url, nil)
 	if err != nil {
 		return err
 	}
@@ -286,10 +387,24 @@ func (hrs *HttpReadSeeker) determineSize() error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		retryAfter := RecordRateLimit(hrs.url, resp.Header)
+		return &HTTPStatusError{
+			StatusCode: http.StatusTooManyRequests,
+			RetryAfter: retryAfter,
+			URL:        hrs.url,
+		}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			URL:        hrs.url,
+		}
+	}
+
 	if resp.ContentLength > 0 {
 		hrs.size = resp.ContentLength
 	} else {
-		// If we still don't know the size, return an error
 		return fmt.Errorf("httprs: unable to determine resource size")
 	}
 
@@ -347,5 +462,25 @@ func (hrs *HttpReadSeeker) WithRateLimiter(rl *limiter.Limiter) *HttpReadSeeker 
 	defer hrs.mu.Unlock()
 
 	hrs.rateLimiter = rl
+	return hrs
+}
+
+// WithContext binds a context to subsequent HTTP requests made by this seeker.
+func (hrs *HttpReadSeeker) WithContext(ctx context.Context) *HttpReadSeeker {
+	hrs.mu.Lock()
+	defer hrs.mu.Unlock()
+
+	hrs.ctx = ctx
+	return hrs
+}
+
+// WithSize sets the known resource size so SeekEnd avoids a HEAD request.
+func (hrs *HttpReadSeeker) WithSize(size int64) *HttpReadSeeker {
+	hrs.mu.Lock()
+	defer hrs.mu.Unlock()
+
+	if size > 0 {
+		hrs.size = size
+	}
 	return hrs
 }
