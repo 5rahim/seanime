@@ -127,6 +127,41 @@ func TestDownloadFileRetriesOnPartialRead(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestDownloadFileKeepsServerFilenameInDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		disposition string
+		urlPath     string
+		want        string
+	}{
+		{name: "header", disposition: `attachment; filename="../../escaped.mkv"`, urlPath: "/file", want: "escaped.mkv"},
+		{name: "escaped url", urlPath: "/..%2F..%2Fescaped.mkv", want: "escaped.mkv"},
+		{name: "parent dir", disposition: `attachment; filename=".."`, urlPath: "/file", want: "downloaded_torrent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "video/x-matroska")
+				if tc.disposition != "" {
+					w.Header().Set("Content-Disposition", tc.disposition)
+				}
+				_, _ = w.Write([]byte("video"))
+			}))
+			t.Cleanup(server.Close)
+
+			root := t.TempDir()
+			destination := filepath.Join(root, "library")
+			logger := util.NewLogger()
+			repo := &Repository{logger: logger, wsEventManager: events.NewMockWSEventManager(logger)}
+
+			ok := repo.downloadFile(context.Background(), "torrent-1", server.URL+tc.urlPath, destination, result.NewMap[string, downloadStatus]())
+
+			require.True(t, ok)
+			require.FileExists(t, filepath.Join(destination, tc.want))
+			require.NoFileExists(t, filepath.Join(root, "escaped.mkv"))
+		})
+	}
+}
+
 func TestTorrentDownloadCancellationOnFailure(t *testing.T) {
 	initTestDownload(t, 1, func(int) time.Duration { return 0 })
 	initTestDownloadManager(t)

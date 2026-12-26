@@ -344,6 +344,11 @@ func (r *Repository) downloadFile(ctx context.Context, tId string, downloadUrl s
 		r.logger.Debug().Str("urlExt", urlExt).Str("filename", filename).Str("downloadUrl", downloadUrl).Msg("debrid: Extension found in URL, using it as file extension and file name")
 	}
 
+	filename = filepath.Base(filename)
+	if filename == "." || filename == ".." || filename == string(filepath.Separator) {
+		filename = "downloaded_torrent" + ext
+	}
+
 	r.logger.Debug().Str("filename", filename).Str("ext", ext).Msg("debrid: Starting download")
 
 	// Create a file in the temporary folder to store the download.
