@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## v3.10.6
+
+- 🦺 Debrid streaming: Fixed HTTP streams hitting rate limits
+- 🦺 VideoCore: Reduced repeated requests when seeking quickly
+- 🦺 Server: Fixed path issues in media streaming and debrid downloads
+
 ## v3.10.5
 
 - ⚡️ Mobile: Record crash reports and startup failures
